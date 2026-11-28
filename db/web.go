@@ -120,7 +120,7 @@ func NewPostgresWebStore(ctx context.Context,
 }
 
 // SetMaxAgeDays sets the maximum age of jobs and files to be considered.
-// A negative value disables the age filter.
+// A negative value disables the filter.
 func (s *PostgresWebStore) SetMaxAgeDays(maxAgeDays int) *PostgresWebStore {
 	s.maxAgeDays = maxAgeDays
 	return s
