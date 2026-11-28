@@ -156,7 +156,6 @@ func (s *PostgresStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 	args := pgx.NamedArgs{
 		"id":        job.ID,
 		"status_id": JobStatusMap[job.Status],
-		//"created_at": q.Job.CreatedAt,
 	}
 
 	var sql string

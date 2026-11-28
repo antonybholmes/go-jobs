@@ -18,6 +18,7 @@ type (
 	PostgresWebStore struct {
 		pool               *pgxpool.Pool
 		cloudFrontJobStore *awsjobs.CloudFrontJobStore
+		maxAgeDays         int
 	}
 
 	JobWebStore interface {
@@ -29,21 +30,26 @@ type (
 )
 
 const (
-	PageSize = 100
+	PageSize   = 100
+	MaxAgeDays = 30
 
 	ListJobsSql = `SELECT 
-		j.id, 
-		j.user_id, 
-		j.email, 
-		jt.name as type, 
-		js.name as status,
-		j.bucket,
-		j.created_at,
-		j.updated_at
+			j.id, 
+			j.user_id, 
+			j.email, 
+			jt.name as type, 
+			js.name as status,
+			j.bucket,
+			j.created_at,
+			j.updated_at
 		FROM jobs j
 		JOIN job_statuses js ON j.status_id = js.id
 		JOIN job_types jt ON j.type_id = jt.id
-		WHERE j.user_id = @user_id::uuid AND (@types::text[] IS NULL OR jt.name = ANY(@types::text[]))
+		WHERE 
+			j.user_id = @user_id::uuid AND 
+			(@types::text[] IS NULL OR jt.name = ANY(@types::text[])) AND
+			-- no older than 30 days
+			(@max_age_days < 0 OR j.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))
 		ORDER BY 
 			jt.name DESC,
 			js.name DESC,
@@ -51,39 +57,47 @@ const (
 		LIMIT @limit OFFSET @offset`
 
 	ListJobFilesSql = `SELECT
-		f.id,	
-		f.job_id,
-		ft.name as type,
-		f.object_key,
-		f.filename,
-		f.content_type,
-		f.size_bytes,
-		f.created_at,
-		f.updated_at
+			f.id,	
+			f.job_id,
+			ft.name as type,
+			f.object_key,
+			f.filename,
+			f.content_type,
+			f.size_bytes,
+			f.created_at,
+			f.updated_at
 		FROM files AS f
 		JOIN file_types AS ft ON f.file_type_id = ft.id
-		WHERE f.job_id = ANY(@ids::uuid[])`
+		WHERE 
+			f.job_id = ANY(@ids::uuid[]) AND
+			(@max_age_days < 0 OR f.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))`
 
 	// Must be a valid job file ID and belong to the specified user.
 	JobFileSql = `SELECT
-		f.id,	
-		f.job_id,
-		ft.name as type,
-		f.object_key,
-		f.filename,
-		f.content_type,
-		f.size_bytes,
-		f.created_at,
-		f.updated_at
+			f.id,	
+			f.job_id,
+			ft.name as type,
+			f.object_key,
+			f.filename,
+			f.content_type,
+			f.size_bytes,
+			f.created_at,
+			f.updated_at
 		FROM files AS f
 		JOIN file_types AS ft ON f.file_type_id = ft.id
 		JOIN jobs j ON f.job_id = j.id
-		WHERE f.job_id = @id::uuid AND j.user_id = @user_id::uuid`
+		WHERE 
+			f.job_id = @id::uuid AND 
+			j.user_id = @user_id::uuid AND
+			(@max_age_days < 0 OR j.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))`
 
-	CountJobsSql = `SELECT COUNT(j.id) 
+	CountJobsSql = `SELECT 
+			COUNT(j.id) 
 		FROM jobs j
 		JOIN job_types jt ON j.type_id = jt.id
-		WHERE j.user_id = @user_id::uuid AND  (@types::text[] IS NULL OR jt.name = ANY(@types::text[]))`
+		WHERE 
+			j.user_id = @user_id::uuid AND 
+			(@types::text[] IS NULL OR jt.name = ANY(@types::text[]))`
 )
 
 // Store for the web compoments to list jobs etc.
@@ -101,7 +115,15 @@ func NewPostgresWebStore(ctx context.Context,
 	return &PostgresWebStore{
 		pool:               pool,
 		cloudFrontJobStore: cloudFrontJobStore,
+		maxAgeDays:         MaxAgeDays,
 	}
+}
+
+// SetMaxAgeDays sets the maximum age of jobs and files to be considered.
+// A negative value disables the age filter.
+func (s *PostgresWebStore) SetMaxAgeDays(maxAgeDays int) *PostgresWebStore {
+	s.maxAgeDays = maxAgeDays
+	return s
 }
 
 // CountJobs returns the total number of jobs and pagination statistics for a given user.
@@ -114,7 +136,8 @@ func (s *PostgresWebStore) CountJobs(ctx context.Context,
 	pageSize = basemath.Clamp(pageSize, 1, PageSize)
 
 	params := pgx.NamedArgs{
-		"user_id": userID,
+		"user_id":      userID,
+		"max_age_days": s.maxAgeDays,
 	}
 
 	if len(jobTypes) > 0 {
@@ -195,9 +218,12 @@ func (s *PostgresWebStore) ListJobs(ctx context.Context,
 	}
 
 	if len(ids) > 0 {
-		fileRows, err := s.pool.Query(ctx, ListJobFilesSql, pgx.NamedArgs{
-			"ids": ids,
-		})
+		fileRows, err := s.pool.Query(ctx,
+			ListJobFilesSql,
+			pgx.NamedArgs{
+				"ids":          ids,
+				"max_age_days": s.maxAgeDays,
+			})
 
 		if err != nil {
 			return nil, fmt.Errorf("list job files: %w", err)
@@ -234,10 +260,13 @@ func (s *PostgresWebStore) ListJobs(ctx context.Context,
 func (s *PostgresWebStore) FindJobFileById(ctx context.Context,
 	userID string,
 	jobFileID string) (*jobs.JobFile, error) {
-	row := s.pool.QueryRow(ctx, JobFileSql, pgx.NamedArgs{
-		"user_id": userID,
-		"id":      jobFileID,
-	})
+	row := s.pool.QueryRow(ctx,
+		JobFileSql,
+		pgx.NamedArgs{
+			"user_id":      userID,
+			"id":           jobFileID,
+			"max_age_days": s.maxAgeDays,
+		})
 
 	var file jobs.JobFile
 	var jobIDScan string
