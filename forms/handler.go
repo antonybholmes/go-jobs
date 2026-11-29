@@ -35,7 +35,7 @@ func NewSubmitJobHandler(jobType jobs.JobType,
 		jobQueue:    jobQueue,
 		objectStore: objectStore,
 		bucket:      bucket,
-		form:        webforms.NewFormParser(maxBody),
+		form:        webforms.NewFormParser().SetMaxBody(maxBody),
 	}
 }
 
