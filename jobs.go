@@ -25,16 +25,15 @@ type (
 	}
 
 	JobFile struct {
-		ID   string      `json:"id"`
-		Type JobFileType `json:"type"`
-		//Bucket      string     `json:"-"`
+		CreatedAt   time.Time     `json:"createdAt"`
+		UpdatedAt   time.Time     `json:"updatedAt"`
+		Content     io.ReadSeeker `json:"-"`
+		ID          string        `json:"id"`
+		Type        JobFileType   `json:"type"`
 		ObjectKey   string        `json:"-"`
 		Filename    string        `json:"filename"`
 		ContentType string        `json:"contentType"`
-		CreatedAt   time.Time     `json:"createdAt"`
-		UpdatedAt   time.Time     `json:"updatedAt"`
 		SizeBytes   int64         `json:"sizeBytes"`
-		Content     io.ReadSeeker `json:"-"`
 	}
 
 	// Job represents a unit of work to be processed.
