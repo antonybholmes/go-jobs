@@ -43,6 +43,7 @@ type (
 		Name        string  `json:"name,omitempty"`
 		Type        JobType `json:"type,omitempty"`
 		Description string  `json:"description,omitempty"`
+		Message     string  `json:"message,omitempty"`
 		// The S3 bucket where job files are stored.
 		// This is not exposed in the JSON representation since users
 		// do not need to see the underlying storage details.
@@ -153,4 +154,12 @@ func (j *Job) Copy() *Job {
 		newJob.Files[i] = &newFile
 	}
 	return &newJob
+}
+
+// ChangeStatus creates a copy of the job with the specified status.
+// The original job remains unchanged.
+func (j *Job) ChangeStatus(status JobStatus) *Job {
+	newJob := j.Copy()
+	newJob.Status = status
+	return newJob
 }

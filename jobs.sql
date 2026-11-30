@@ -57,16 +57,36 @@ CREATE TABLE IF NOT EXISTS jobs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
 CREATE INDEX IF NOT EXISTS jobs_type_id_idx
     ON jobs (type_id);
 
 CREATE INDEX IF NOT EXISTS jobs_status_id_idx
     ON jobs (status_id);
 
--- CREATE TRIGGER update_jobs_updated_at
--- BEFORE UPDATE ON jobs
--- FOR EACH ROW
--- EXECUTE FUNCTION update_updated_at_column();
+-- Duplicate of jobs table for outbox purposes
+CREATE TABLE IF NOT EXISTS outbox (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    type_id INTEGER NOT NULL REFERENCES job_types(id) DEFAULT 1,
+    status_id INTEGER NOT NULL REFERENCES job_statuses(id) DEFAULT 1,
+    user_id uuid NOT NULL,
+    email TEXT NOT NULL,
+    name TEXT,
+    description TEXT,
+    bucket TEXT NOT NULL,
+    -- The timestamp when the job was created
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS outbox_type_id_idx
+    ON outbox (type_id);
+
+CREATE INDEX IF NOT EXISTS outbox_status_id_idx
+    ON outbox (status_id);
+
+
+
 
 CREATE TABLE IF NOT EXISTS file_types (
     id INTEGER PRIMARY KEY,

@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 
 	"github.com/antonybholmes/go-jobs"
@@ -94,54 +95,6 @@ func NewPostgresStore(pool *pgxpool.Pool, emailQueue jobs.MailQueue) *PostgresSt
 	}
 }
 
-// func (s *PostgresStore) CreateJob(ctx context.Context, job *Job) error {
-// 	//payload, err := json.Marshal(job)
-
-// 	// if err != nil {
-// 	// 	return fmt.Errorf("marshal job: %w", err)
-// 	// }
-
-// 	tx, err := s.pool.Begin(ctx)
-// 	if err != nil {
-// 		return fmt.Errorf("begin job transaction: %w", err)
-// 	}
-
-// 	defer tx.Rollback(context.Background())
-
-// 	// For idempotency, job will fail insert if we try to insert a duplicate job ID.
-
-// 	_, err = tx.Exec(ctx,
-// 		InsertJobSql,
-// 		pgx.NamedArgs{
-// 			"id":      job.ID,
-// 			"user_id": job.User.ID,
-// 			"email":   job.User.Email,
-// 			//"created_at": job.CreatedAt,
-// 		})
-
-// 	if err != nil {
-// 		return fmt.Errorf("insert job: %w", err)
-// 	}
-
-// 	err = insertJobFiles(ctx, tx, job.ID, job.Files)
-
-// 	if err != nil {
-// 		return fmt.Errorf("update job file: %w", err)
-// 	}
-
-// 	if err := tx.Commit(ctx); err != nil {
-// 		return fmt.Errorf("commit job transaction: %w", err)
-// 	}
-
-// 	mailItem := NewJobSubmittedMailItem(job)
-
-// 	if err := s.emailQueue.SendMail(ctx, mailItem); err != nil {
-// 		return fmt.Errorf("send email for job %s: %w", job.ID, err)
-// 	}
-
-// 	return nil
-// }
-
 func (s *PostgresStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 
 	tx, err := s.pool.Begin(ctx)
@@ -221,58 +174,6 @@ func (s *PostgresStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 	return nil
 }
 
-// func (s *PostgresStore) UpdateJobStatus(ctx context.Context, jobID string, status JobStatus) error {
-
-// 	statusID, ok := JobStatusMap[status]
-// 	if !ok {
-// 		return fmt.Errorf("unknown job status: %s", status)
-// 	}
-
-// 	tx, err := s.pool.Begin(ctx)
-// 	if err != nil {
-// 		return fmt.Errorf("begin job transaction: %w", err)
-// 	}
-
-// 	defer tx.Rollback(context.Background())
-
-// 	_, err = tx.Exec(ctx,
-// 		UpdateJobStatusSql,
-// 		pgx.NamedArgs{
-// 			"id":        jobID,
-// 			"status_id": statusID,
-// 		})
-
-// 	if err != nil {
-// 		return fmt.Errorf("update job status: %w", err)
-// 	}
-
-// 	var userID string
-// 	var jobType string
-// 	var email string
-
-// 	err = tx.QueryRow(ctx,
-// 		SelectJobUserInfoSql,
-// 		pgx.NamedArgs{
-// 			"id": jobID,
-// 		}).Scan(&userID, &jobType, &email)
-
-// 	if err != nil {
-// 		return fmt.Errorf("select job user and email: %w", err)
-// 	}
-
-// 	if err := tx.Commit(ctx); err != nil {
-// 		return fmt.Errorf("commit job transaction: %w", err)
-// 	}
-
-// 	mailItem := NewJobMailItem(job)
-
-// 	if err := s.emailQueue.SendMail(ctx, mailItem); err != nil {
-// 		return fmt.Errorf("send email for job %s: %w", jobID, err)
-// 	}
-
-// 	return nil
-// }
-
 func insertJobFiles(ctx context.Context, tx pgx.Tx, jobID string, files []*jobs.JobFile) error {
 	if len(files) > 0 {
 		for _, file := range files {
@@ -306,51 +207,51 @@ func insertJobFiles(ctx context.Context, tx pgx.Tx, jobID string, files []*jobs.
 	return nil
 }
 
-// func (s *PostgresStore) PublishOne(ctx context.Context, sender MessageSender) (bool, error) {
-// 	tx, err := s.pool.Begin(ctx)
-// 	if err != nil {
-// 		return false, fmt.Errorf("begin outbox transaction: %w", err)
-// 	}
-// 	defer tx.Rollback(context.Background())
+func (s *PostgresStore) PublishOne(ctx context.Context, sender MessageSender) (bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("begin outbox transaction: %w", err)
+	}
+	defer tx.Rollback(context.Background())
 
-// 	var userID string
-// 	var email string
-// 	job := BaseJob{}
-// 	var payload []byte
+	var userID string
+	var email string
+	job := BaseJob{}
+	var payload []byte
 
-// 	err = tx.QueryRow(ctx, `SELECT
-// 		job_id::text,
-// 		user_id::text,
-// 		email,
-// 		payload
-// 		FROM job_outbox
-// 		WHERE published_at IS NULL ORDER BY created_at, job_id
-// 		FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&job.ID, &userID, &email, &payload)
+	err = tx.QueryRow(ctx, `SELECT
+		job_id::text,
+		user_id::text,
+		email,
+		payload
+		FROM job_outbox
+		WHERE published_at IS NULL ORDER BY created_at, job_id
+		FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&job.ID, &userID, &email, &payload)
 
-// 	if errors.Is(err, pgx.ErrNoRows) {
-// 		return false, nil
-// 	}
-// 	if err != nil {
-// 		return false, fmt.Errorf("select outbox message: %w", err)
-// 	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("select outbox message: %w", err)
+	}
 
-// 	mailItem := NewJobSubmittedMailItem(job)
+	mailItem := NewJobSubmittedMailItem(job)
 
-// 	if err := s.EmailSender.SendMail(ctx, mailItem); err != nil {
-// 		return false, fmt.Errorf("send email for job %s: %w", job.ID, err)
-// 	}
+	if err := s.EmailSender.SendMail(ctx, mailItem); err != nil {
+		return false, fmt.Errorf("send email for job %s: %w", job.ID, err)
+	}
 
-// 	if err := sender.Send(ctx, payload); err != nil {
-// 		return false, fmt.Errorf("send job %s: %w", job.ID, err)
-// 	}
+	if err := sender.Send(ctx, payload); err != nil {
+		return false, fmt.Errorf("send job %s: %w", job.ID, err)
+	}
 
-// 	if _, err := tx.Exec(ctx, `UPDATE job_outbox SET published_at = now() WHERE job_id = $1`, job.ID); err != nil {
-// 		return false, fmt.Errorf("mark job %s published: %w", job.ID, err)
-// 	}
+	if _, err := tx.Exec(ctx, `UPDATE job_outbox SET published_at = now() WHERE job_id = $1`, job.ID); err != nil {
+		return false, fmt.Errorf("mark job %s published: %w", job.ID, err)
+	}
 
-// 	if err := tx.Commit(ctx); err != nil {
-// 		return false, fmt.Errorf("commit published job %s: %w", job.ID, err)
-// 	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("commit published job %s: %w", job.ID, err)
+	}
 
-// 	return true, nil
-// }
+	return true, nil
+}
