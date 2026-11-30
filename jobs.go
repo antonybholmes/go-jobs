@@ -81,11 +81,12 @@ const (
 	JobFileTypeOutput JobFileType = "output"
 
 	JobStatusSubmitted JobStatus = "submitted"
-	JobStatusQueued    JobStatus = "queued"
-	JobStatusStarted   JobStatus = "started"
-	JobStatusError     JobStatus = "error"
-	JobStatusCancelled JobStatus = "cancelled"
-	JobStatusFailed    JobStatus = "failed"
+	//JobStatusQueued     JobStatus = "queued"
+	JobStatusDispatched JobStatus = "dispatched"
+	JobStatusRunning    JobStatus = "running"
+	JobStatusError      JobStatus = "error"
+	JobStatusCancelled  JobStatus = "cancelled"
+	//JobStatusFailed     JobStatus = "failed"
 	JobStatusCompleted JobStatus = "completed"
 
 	JobQueueItemTypeSubmit JobQueueItemType = "submit"

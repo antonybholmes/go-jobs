@@ -1,0 +1,167 @@
+package db
+
+import (
+	"context"
+	_ "embed"
+	"fmt"
+
+	"github.com/antonybholmes/go-jobs"
+	awsjobs "github.com/antonybholmes/go-jobs/aws"
+	"github.com/antonybholmes/go-sys/log"
+	"github.com/jackc/pgx/v5"
+)
+
+type (
+	PostgresRunStore struct {
+		PostgresStore *PostgresStore
+		RunJobQueue   *awsjobs.SQSJobQueue
+	}
+)
+
+const (
+	ListOutboxJobsSql = `SELECT 
+			j.id, 
+			j.user_id, 
+			j.email, 
+			jt.name as type, 
+			js.name as status,
+			j.bucket,
+			j.created_at,
+			j.updated_at
+		FROM jobs j
+		JOIN outbox o ON j.id = o.job_id
+		JOIN job_statuses js ON j.status_id = js.id
+		JOIN job_types jt ON j.type_id = jt.id
+		WHERE 
+			o.published_at IS NULL
+		ORDER BY o.created_at DESC
+		LIMIT @limit`
+
+	DeleteOutboxJobSql = `DELETE FROM outbox WHERE job_id = @job_id::uuid`
+)
+
+func NewPostgresRunStore(postgresStore *PostgresStore, runJobQueue *awsjobs.SQSJobQueue) *PostgresRunStore {
+	return &PostgresRunStore{
+		PostgresStore: postgresStore,
+		RunJobQueue:   runJobQueue,
+	}
+}
+
+func (s *PostgresRunStore) UpdateJobStatus(ctx context.Context, jobID string, status jobs.JobStatus) error {
+
+	tx, err := s.PostgresStore.Pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	_, err = tx.Exec(ctx,
+		UpdateJobStatusSql,
+		pgx.NamedArgs{
+			"id":        jobID,
+			"status_id": JobStatusMap[status],
+		})
+
+	if err != nil {
+		return fmt.Errorf("update job status: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+
+	return nil
+}
+
+func (s *PostgresRunStore) JobCompleted(ctx context.Context, jobID string) error {
+	return s.UpdateJobStatus(ctx, jobID, jobs.JobStatusCompleted)
+}
+
+func (s *PostgresRunStore) JobError(ctx context.Context, jobID string) error {
+	return s.UpdateJobStatus(ctx, jobID, jobs.JobStatusError)
+}
+
+// RunJobs processes jobs from the outbox, sends them to the job queue, and deletes them from the outbox.
+func (s *PostgresRunStore) RunJobs(ctx context.Context) error {
+	tx, err := s.PostgresStore.Pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin outbox transaction: %w", err)
+	}
+	defer tx.Rollback(context.Background())
+
+	jobList := make([]*jobs.Job, 0)
+
+	rows, err := s.PostgresStore.Pool.Query(ctx,
+		ListOutboxJobsSql,
+		pgx.NamedArgs{
+			"limit": 100,
+		})
+
+	if err != nil {
+		return fmt.Errorf("query outbox jobs: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var job jobs.Job
+		if err := rows.Scan(&job.ID,
+			&job.User.ID,
+			&job.User.Email,
+			&job.Type,
+			&job.Status,
+			&job.Bucket,
+			&job.CreatedAt,
+			&job.UpdatedAt); err != nil {
+			return fmt.Errorf("scan job: %w", err)
+		}
+
+		// Job is being dispatched, update its status accordingly
+		job.Status = jobs.JobStatusDispatched
+
+		jobList = append(jobList, &job)
+	}
+
+	if err := s.PostgresStore.addJobFilesToJobs(ctx, jobList); err != nil {
+		return fmt.Errorf("add job files to jobs: %w", err)
+	}
+
+	for _, job := range jobList {
+
+		if err := s.RunJobQueue.SendJob(ctx, job); err != nil {
+			log.Error().Str("jobId", job.ID).Err(err).Msg("Failed to send job to queue")
+			return err
+		}
+
+		// job has been sent to the queue, now delete it from the outbox
+		if _, err := tx.Exec(ctx,
+			DeleteOutboxJobSql,
+			pgx.NamedArgs{
+				"job_id": job.ID,
+			}); err != nil {
+			return fmt.Errorf("mark job %s published: %w", job.ID, err)
+		}
+
+		// Update the job status in the database to reflect that it has been dispatched
+		if _, err := tx.Exec(ctx,
+			UpdateJobStatusSql,
+			pgx.NamedArgs{
+				"id":        job.ID,
+				"status_id": JobStatusMap[jobs.JobStatusDispatched],
+			}); err != nil {
+			return fmt.Errorf("update job status to dispatched for job %s: %w", job.ID, err)
+		}
+
+		// Send email to notify the user that the job has been dispatched
+		// mailItem := jobs.NewJobMailItem(job)
+
+		// if err := s.postgresStore.emailQueue.SendMail(ctx, mailItem); err != nil {
+		// 	return fmt.Errorf("send email for job %s: %w", job.ID, err)
+		// }
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit published jobs: %w", err)
+	}
+
+	return nil
+}

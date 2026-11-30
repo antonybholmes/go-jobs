@@ -3,11 +3,13 @@ package db
 import (
 	"context"
 	_ "embed"
-	"errors"
 	"fmt"
 
 	"github.com/antonybholmes/go-jobs"
+	awsjobs "github.com/antonybholmes/go-jobs/aws"
+	sysdb "github.com/antonybholmes/go-sys/db"
 	"github.com/antonybholmes/go-sys/log"
+	basemath "github.com/antonybholmes/go-sys/math"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -16,8 +18,9 @@ type (
 	TypeID int
 
 	PostgresStore struct {
-		emailQueue jobs.MailQueue
-		pool       *pgxpool.Pool
+		Pool       *pgxpool.Pool
+		EmailQueue jobs.MailQueue
+		MaxAgeDays int
 	}
 
 	// MessageSender interface {
@@ -30,6 +33,17 @@ type (
 )
 
 const (
+	PageSize   = 100
+	MaxAgeDays = 30
+
+	CountJobsSql = `SELECT 
+			COUNT(j.id) 
+		FROM jobs j
+		JOIN job_types jt ON j.type_id = jt.id
+		WHERE 
+			j.user_id = @user_id::uuid AND 
+			(@types::text[] IS NULL OR jt.name = ANY(@types::text[]))`
+
 	// If job already exists, update its status.
 	InsertJobSql = `INSERT INTO jobs
 		(id, user_id, email, type_id, status_id)
@@ -56,12 +70,70 @@ const (
 		FROM jobs JOIN job_types ON jobs.type_id = job_types.id 
 		WHERE jobs.id = @id::uuid`
 
+	ListJobsSql = `SELECT 
+			j.id, 
+			j.user_id, 
+			j.email, 
+			jt.name as type, 
+			js.name as status,
+			j.bucket,
+			j.created_at,
+			j.updated_at
+		FROM jobs j
+		JOIN job_statuses js ON j.status_id = js.id
+		JOIN job_types jt ON j.type_id = jt.id
+		WHERE 
+			j.user_id = @user_id::uuid AND 
+			(@types::text[] IS NULL OR jt.name = ANY(@types::text[])) AND
+			-- no older than 30 days
+			(@max_age_days < 0 OR j.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))
+		ORDER BY 
+			jt.name DESC,
+			js.name DESC,
+			j.created_at DESC
+		LIMIT @limit OFFSET @offset`
+
+	ListJobFilesSql = `SELECT
+			f.id,	
+			f.job_id,
+			ft.name as type,
+			f.object_key,
+			f.filename,
+			f.content_type,
+			f.size_bytes,
+			f.created_at,
+			f.updated_at
+		FROM files AS f
+		JOIN file_types AS ft ON f.file_type_id = ft.id
+		WHERE 
+			f.job_id = ANY(@ids::uuid[])`
+
+	// Must be a valid job file ID and belong to the specified user.
+	JobFileSql = `SELECT
+			f.id,	
+			f.job_id,
+			ft.name as type,
+			f.object_key,
+			f.filename,
+			f.content_type,
+			f.size_bytes,
+			f.created_at,
+			f.updated_at
+		FROM files AS f
+		JOIN file_types AS ft ON f.file_type_id = ft.id
+		JOIN jobs j ON f.job_id = j.id
+		WHERE 
+			f.job_id = @id::uuid AND 
+			j.user_id = @user_id::uuid AND
+			(@max_age_days < 0 OR j.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))`
+
 	// Special, known job status IDs for the system
-	JobStatusSubmittedID TypeID = 1
-	JobStatusPendingID   TypeID = 2
-	JobStatusRunningID   TypeID = 3
-	JobStatusCompletedID TypeID = 4
-	JobStatusFailedID    TypeID = 5
+	JobStatusSubmittedID  TypeID = 1
+	JobStatusDispatchedID TypeID = 2
+	JobStatusRunningID    TypeID = 3
+	JobStatusCompletedID  TypeID = 4
+	JobStatusFailedID     TypeID = 5
+	JobStatusCancelledID  TypeID = 6
 
 	// Known file type IDs for the system
 	FileTypeInputID  TypeID = 1
@@ -70,11 +142,12 @@ const (
 
 var (
 	JobStatusMap = map[jobs.JobStatus]TypeID{
-		"submitted": JobStatusSubmittedID,
-		"pending":   JobStatusPendingID,
-		"running":   JobStatusRunningID,
-		"completed": JobStatusCompletedID,
-		"failed":    JobStatusFailedID,
+		jobs.JobStatusSubmitted:  JobStatusSubmittedID,
+		jobs.JobStatusDispatched: JobStatusDispatchedID,
+		jobs.JobStatusRunning:    JobStatusRunningID,
+		jobs.JobStatusCompleted:  JobStatusCompletedID,
+		jobs.JobStatusError:      JobStatusFailedID,
+		jobs.JobStatusCancelled:  JobStatusCancelledID,
 	}
 
 	JobTypeMap = map[jobs.JobType]TypeID{
@@ -88,16 +161,26 @@ var (
 	}
 )
 
-func NewPostgresStore(pool *pgxpool.Pool, emailQueue jobs.MailQueue) *PostgresStore {
+func NewPostgresStore(pool *pgxpool.Pool,
+	emailQueue jobs.MailQueue,
+	runJobQueue *awsjobs.SQSJobQueue) *PostgresStore {
 	return &PostgresStore{
-		pool:       pool,
-		emailQueue: emailQueue,
+		Pool:       pool,
+		EmailQueue: emailQueue,
+		MaxAgeDays: MaxAgeDays,
 	}
+}
+
+// SetMaxAgeDays sets the maximum age of jobs and files to be considered.
+// A negative value disables the filter.
+func (s *PostgresStore) SetMaxAgeDays(maxAgeDays int) *PostgresStore {
+	s.MaxAgeDays = maxAgeDays
+	return s
 }
 
 func (s *PostgresStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin job transaction: %w", err)
 	}
@@ -167,11 +250,178 @@ func (s *PostgresStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 	log.Debug().Msgf("Sending job email xx: %v %v %v %v %v %v", mailItem.EmailType, job.Type, job.Status,
 		job.User, mailItem.From, mailItem.To)
 
-	if err := s.emailQueue.SendMail(ctx, mailItem); err != nil {
+	if err := s.EmailQueue.SendMail(ctx, mailItem); err != nil {
 		return fmt.Errorf("send email for job %s: %w", job.ID, err)
 	}
 
 	return nil
+}
+
+// CountJobs returns the total number of jobs and pagination statistics for a given user.
+// Page size will be clamped to the range [1, PageSize].
+func (s *PostgresStore) CountJobs(ctx context.Context,
+	userID string,
+	jobTypes []string,
+	pageSize int) (*sysdb.RecordStats, error) {
+	// Must request at least one job per page and no more than PageSize.
+	pageSize = basemath.Clamp(pageSize, 1, PageSize)
+
+	params := pgx.NamedArgs{
+		"user_id":      userID,
+		"max_age_days": s.MaxAgeDays,
+	}
+
+	if len(jobTypes) > 0 {
+		params["types"] = jobTypes
+	}
+
+	var count int
+
+	if err := s.Pool.QueryRow(ctx, CountJobsSql, params).Scan(&count); err != nil {
+		return nil, fmt.Errorf("count jobs: %w", err)
+	}
+
+	pages := (count + pageSize - 1) / pageSize
+
+	stats := sysdb.RecordStats{Count: count, Pages: pages, PageSize: pageSize}
+
+	return &stats, nil
+}
+
+// List all jobs for a given user.
+// Page size will be clamped to the range [1, PageSize].
+func (s *PostgresStore) ListJobs(ctx context.Context,
+	userID string,
+	jobTypes []string,
+	page int,
+	pageSize int) ([]*jobs.Job, error) {
+	// user cannot request more than PageSize jobs per page.
+	pageSize = basemath.Clamp(pageSize, 1, PageSize)
+
+	params := pgx.NamedArgs{
+		"user_id": userID,
+		"limit":   pageSize,
+		"offset":  (page - 1) * pageSize,
+	}
+
+	if len(jobTypes) > 0 {
+		params["types"] = jobTypes
+	}
+
+	rows, err := s.Pool.Query(ctx,
+		ListJobsSql,
+		params)
+
+	if err != nil {
+		return nil, fmt.Errorf("list jobs: %w", err)
+	}
+	defer rows.Close()
+
+	jobList := make([]*jobs.Job, 0)
+
+	for rows.Next() {
+		var job jobs.Job
+		if err := rows.Scan(&job.ID,
+			&job.User.ID,
+			&job.User.Email,
+			&job.Type,
+			&job.Status,
+			&job.Bucket,
+			&job.CreatedAt,
+			&job.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("scan job: %w", err)
+		}
+		jobList = append(jobList, &job)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list jobs: %w", err)
+	}
+
+	// get all files for all jobs and allocate to each job
+
+	if err := s.addJobFilesToJobs(ctx, jobList); err != nil {
+		return nil, fmt.Errorf("add job files to jobs: %w", err)
+	}
+
+	return jobList, nil
+}
+
+func (s *PostgresStore) addJobFilesToJobs(ctx context.Context, jobList []*jobs.Job) error {
+	ids := make([]string, 0, len(jobList))
+	jobMap := make(map[string]*jobs.Job, len(jobList))
+
+	for _, job := range jobList {
+		ids = append(ids, job.ID)
+		jobMap[job.ID] = job
+	}
+
+	if len(ids) > 0 {
+		fileRows, err := s.Pool.Query(ctx,
+			ListJobFilesSql,
+			pgx.NamedArgs{
+				"ids":          ids,
+				"max_age_days": s.MaxAgeDays,
+			})
+
+		if err != nil {
+			return fmt.Errorf("list job files: %w", err)
+		}
+
+		defer fileRows.Close()
+
+		for fileRows.Next() {
+			var jobID string
+			var file jobs.JobFile
+			if err := fileRows.Scan(&file.ID,
+				&jobID,
+				&file.Type,
+				&file.ObjectKey,
+				&file.Filename,
+				&file.ContentType,
+				&file.SizeBytes,
+				&file.CreatedAt,
+				&file.UpdatedAt); err != nil {
+				return fmt.Errorf("scan job file: %w", err)
+			}
+
+			jobMap[jobID].Files = append(jobMap[jobID].Files, &file)
+		}
+
+		if err := fileRows.Err(); err != nil {
+			return fmt.Errorf("list job files: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s *PostgresStore) FindJobFileById(ctx context.Context,
+	userID string,
+	jobFileID string) (*jobs.JobFile, error) {
+	row := s.Pool.QueryRow(ctx,
+		JobFileSql,
+		pgx.NamedArgs{
+			"user_id":      userID,
+			"id":           jobFileID,
+			"max_age_days": s.MaxAgeDays,
+		})
+
+	var file jobs.JobFile
+	var jobIDScan string
+	if err := row.Scan(&file.ID,
+		&jobIDScan,
+		&file.Type,
+		&file.ObjectKey,
+		&file.Filename,
+		&file.ContentType,
+		&file.SizeBytes,
+		&file.CreatedAt,
+		&file.UpdatedAt); err != nil {
+
+		return nil, fmt.Errorf("find job file by id: %w", err)
+	}
+
+	return &file, nil
 }
 
 func insertJobFiles(ctx context.Context, tx pgx.Tx, jobID string, files []*jobs.JobFile) error {
@@ -205,53 +455,4 @@ func insertJobFiles(ctx context.Context, tx pgx.Tx, jobID string, files []*jobs.
 	}
 
 	return nil
-}
-
-func (s *PostgresStore) PublishOne(ctx context.Context, sender MessageSender) (bool, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return false, fmt.Errorf("begin outbox transaction: %w", err)
-	}
-	defer tx.Rollback(context.Background())
-
-	var userID string
-	var email string
-	job := BaseJob{}
-	var payload []byte
-
-	err = tx.QueryRow(ctx, `SELECT
-		job_id::text,
-		user_id::text,
-		email,
-		payload
-		FROM job_outbox
-		WHERE published_at IS NULL ORDER BY created_at, job_id
-		FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&job.ID, &userID, &email, &payload)
-
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("select outbox message: %w", err)
-	}
-
-	mailItem := NewJobSubmittedMailItem(job)
-
-	if err := s.EmailSender.SendMail(ctx, mailItem); err != nil {
-		return false, fmt.Errorf("send email for job %s: %w", job.ID, err)
-	}
-
-	if err := sender.Send(ctx, payload); err != nil {
-		return false, fmt.Errorf("send job %s: %w", job.ID, err)
-	}
-
-	if _, err := tx.Exec(ctx, `UPDATE job_outbox SET published_at = now() WHERE job_id = $1`, job.ID); err != nil {
-		return false, fmt.Errorf("mark job %s published: %w", job.ID, err)
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return false, fmt.Errorf("commit published job %s: %w", job.ID, err)
-	}
-
-	return true, nil
 }

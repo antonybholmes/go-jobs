@@ -38,10 +38,11 @@ CREATE TABLE IF NOT EXISTS job_statuses (
 INSERT INTO job_statuses (id, public_id, name, description)
 VALUES
     (1, uuidv7(), 'submitted', 'Job has been submitted'),
-    (2, uuidv7(), 'pending', 'Job is pending'),
+    (2, uuidv7(), 'dispatched', 'Job has been dispatched'),
     (3, uuidv7(), 'running', 'Job is running'),
     (4, uuidv7(), 'completed', 'Job is completed'),
-    (5, uuidv7(), 'failed', 'Job has failed');
+    (5, uuidv7(), 'failed', 'Job has failed'),
+    (6, uuidv7(), 'cancelled', 'Job has been cancelled');
 
 
 CREATE TABLE IF NOT EXISTS jobs (
@@ -67,23 +68,14 @@ CREATE INDEX IF NOT EXISTS jobs_status_id_idx
 -- Duplicate of jobs table for outbox purposes
 CREATE TABLE IF NOT EXISTS outbox (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
-    type_id INTEGER NOT NULL REFERENCES job_types(id) DEFAULT 1,
-    status_id INTEGER NOT NULL REFERENCES job_statuses(id) DEFAULT 1,
-    user_id uuid NOT NULL,
-    email TEXT NOT NULL,
-    name TEXT,
-    description TEXT,
-    bucket TEXT NOT NULL,
+    job_id uuid NOT NULL REFERENCES jobs(id),
     -- The timestamp when the job was created
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS outbox_type_id_idx
-    ON outbox (type_id);
-
-CREATE INDEX IF NOT EXISTS outbox_status_id_idx
-    ON outbox (status_id);
+CREATE INDEX IF NOT EXISTS outbox_job_id_idx
+    ON outbox (job_id);
 
 
 
