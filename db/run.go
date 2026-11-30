@@ -13,8 +13,9 @@ import (
 
 type (
 	PostgresRunStore struct {
-		PostgresStore *PostgresStore
-		RunJobQueue   *awsjobs.SQSJobQueue
+		Store       *PostgresStore
+		RunJobQueue *awsjobs.SQSJobQueue
+		//EmailQueue  jobs.MailQueue
 	}
 )
 
@@ -32,24 +33,26 @@ const (
 		JOIN outbox o ON j.id = o.job_id
 		JOIN job_statuses js ON j.status_id = js.id
 		JOIN job_types jt ON j.type_id = jt.id
-		WHERE 
-			o.published_at IS NULL
+		WHERE o.published_at IS NULL
 		ORDER BY o.created_at DESC
 		LIMIT @limit`
 
 	DeleteOutboxJobSql = `DELETE FROM outbox WHERE job_id = @job_id::uuid`
+
+	UpdateOutboxJobSql = `UPDATE outbox SET published_at = now(), updated_at = now() WHERE job_id = @job_id::uuid`
 )
 
 func NewPostgresRunStore(postgresStore *PostgresStore, runJobQueue *awsjobs.SQSJobQueue) *PostgresRunStore {
 	return &PostgresRunStore{
-		PostgresStore: postgresStore,
-		RunJobQueue:   runJobQueue,
+		Store:       postgresStore,
+		RunJobQueue: runJobQueue,
+		//EmailQueue:  emailQueue,
 	}
 }
 
 func (s *PostgresRunStore) UpdateJobStatus(ctx context.Context, jobID string, status jobs.JobStatus) error {
 
-	tx, err := s.PostgresStore.Pool.Begin(ctx)
+	tx, err := s.Store.Pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
@@ -81,9 +84,9 @@ func (s *PostgresRunStore) JobError(ctx context.Context, jobID string) error {
 	return s.UpdateJobStatus(ctx, jobID, jobs.JobStatusError)
 }
 
-// RunJobs processes jobs from the outbox, sends them to the job queue, and deletes them from the outbox.
-func (s *PostgresRunStore) RunJobs(ctx context.Context) error {
-	tx, err := s.PostgresStore.Pool.Begin(ctx)
+// FlushJobs processes jobs from the outbox, sends them to the job queue, and deletes them from the outbox.
+func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
+	tx, err := s.Store.Pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin outbox transaction: %w", err)
 	}
@@ -91,7 +94,7 @@ func (s *PostgresRunStore) RunJobs(ctx context.Context) error {
 
 	jobList := make([]*jobs.Job, 0)
 
-	rows, err := s.PostgresStore.Pool.Query(ctx,
+	rows, err := s.Store.Pool.Query(ctx,
 		ListOutboxJobsSql,
 		pgx.NamedArgs{
 			"limit": 100,
@@ -121,11 +124,13 @@ func (s *PostgresRunStore) RunJobs(ctx context.Context) error {
 		jobList = append(jobList, &job)
 	}
 
-	if err := s.PostgresStore.addJobFilesToJobs(ctx, jobList); err != nil {
+	if err := s.Store.addJobFilesToJobs(ctx, jobList); err != nil {
 		return fmt.Errorf("add job files to jobs: %w", err)
 	}
 
 	for _, job := range jobList {
+		log.Debug().Msgf("dispatching %v", job.ID)
+		log.Debug().Msgf("job details: %v %v", job.Files[0].ID, job.Files[0].ObjectKey)
 
 		if err := s.RunJobQueue.SendJob(ctx, job); err != nil {
 			log.Error().Str("jobId", job.ID).Err(err).Msg("Failed to send job to queue")
@@ -133,8 +138,17 @@ func (s *PostgresRunStore) RunJobs(ctx context.Context) error {
 		}
 
 		// job has been sent to the queue, now delete it from the outbox
+		// if _, err := tx.Exec(ctx,
+		// 	DeleteOutboxJobSql,
+		// 	pgx.NamedArgs{
+		// 		"job_id": job.ID,
+		// 	}); err != nil {
+		// 	return fmt.Errorf("mark job %s published: %w", job.ID, err)
+		// }
+
+		// We can update the outbox entry to mark it as published
 		if _, err := tx.Exec(ctx,
-			DeleteOutboxJobSql,
+			UpdateOutboxJobSql,
 			pgx.NamedArgs{
 				"job_id": job.ID,
 			}); err != nil {
@@ -150,13 +164,6 @@ func (s *PostgresRunStore) RunJobs(ctx context.Context) error {
 			}); err != nil {
 			return fmt.Errorf("update job status to dispatched for job %s: %w", job.ID, err)
 		}
-
-		// Send email to notify the user that the job has been dispatched
-		// mailItem := jobs.NewJobMailItem(job)
-
-		// if err := s.postgresStore.emailQueue.SendMail(ctx, mailItem); err != nil {
-		// 	return fmt.Errorf("send email for job %s: %w", job.ID, err)
-		// }
 	}
 
 	if err := tx.Commit(ctx); err != nil {

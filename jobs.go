@@ -30,7 +30,7 @@ type (
 		Content     io.ReadSeeker `json:"-"`
 		ID          string        `json:"id"`
 		Type        JobFileType   `json:"type"`
-		ObjectKey   string        `json:"-"`
+		ObjectKey   string        `json:"objectKey"`
 		Filename    string        `json:"filename"`
 		ContentType string        `json:"contentType"`
 		SizeBytes   int64         `json:"sizeBytes"`
@@ -44,10 +44,11 @@ type (
 		Type        JobType `json:"type,omitempty"`
 		Description string  `json:"description,omitempty"`
 		Message     string  `json:"message,omitempty"`
+
 		// The S3 bucket where job files are stored.
 		// This is not exposed in the JSON representation since users
 		// do not need to see the underlying storage details.
-		Bucket    string     `json:"-"`
+		Bucket    string     `json:"bucket"`
 		Status    JobStatus  `json:"status,omitempty"`
 		CreatedAt time.Time  `json:"createdAt"`
 		UpdatedAt time.Time  `json:"updatedAt"`
@@ -92,6 +93,12 @@ const (
 	JobQueueItemTypeSubmit JobQueueItemType = "submit"
 	JobQueueItemTypeStatus JobQueueItemType = "status"
 )
+
+// Sanitize removes sensitive information from the job file, making it safe for public exposure.
+func (f *JobFile) Sanitize() *JobFile {
+	f.ObjectKey = ""
+	return f
+}
 
 func NewJobFile(fileType JobFileType, key, filename string, size int64, content io.ReadSeeker) *JobFile {
 	id := uuid.NewV7()
@@ -147,6 +154,7 @@ func (j *Job) OutputFiles() []*JobFile {
 	return outputs
 }
 
+// Shallow copy of the job, including its files.
 func (j *Job) Copy() *Job {
 	newJob := *j
 	newJob.Files = make([]*JobFile, len(j.Files))
@@ -157,10 +165,42 @@ func (j *Job) Copy() *Job {
 	return &newJob
 }
 
+// Sanitize removes sensitive information from the job, making it safe for public exposure.
+// Operates in-place on the job and its files.
+func (j *Job) Sanitize() *Job {
+	j.Bucket = ""
+
+	for _, f := range j.Files {
+		f.Sanitize()
+	}
+
+	return j
+}
+
 // ChangeStatus creates a copy of the job with the specified status.
 // The original job remains unchanged.
 func (j *Job) ChangeStatus(status JobStatus) *Job {
 	newJob := j.Copy()
 	newJob.Status = status
 	return newJob
+}
+
+func (j *Job) Running() *Job {
+	return j.ChangeStatus(JobStatusRunning)
+}
+
+func (j *Job) Completed() *Job {
+	return j.ChangeStatus(JobStatusCompleted)
+}
+
+func (j *Job) Error() *Job {
+	return j.ChangeStatus(JobStatusError)
+}
+
+func (j *Job) Dispatched() *Job {
+	return j.ChangeStatus(JobStatusDispatched)
+}
+
+func (j *Job) Cancelled() *Job {
+	return j.ChangeStatus(JobStatusCancelled)
 }

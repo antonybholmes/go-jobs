@@ -2,9 +2,16 @@ package jobs
 
 import (
 	"context"
+	"time"
 )
 
 type (
+	DownloadLink struct {
+		URL       string    `json:"url"`
+		File      string    `json:"text,omitempty"`
+		ExpiresAt time.Time `json:"expires_at,omitempty"`
+	}
+
 	// Item send on the mail queue to generate emails.
 	// It is defined in jobs because one of its functions
 	// is handling jobs, but it is a general-purpose mail queue
@@ -17,14 +24,14 @@ type (
 		Payload *Payload `json:"payload,omitempty"`
 		Job     *Job     `json:"job,omitempty"`
 		// Name of the user, if applicable.
-		UserID    string    `json:"userId,omitempty"`
-		Name      string    `json:"name,omitempty"`
-		To        string    `json:"to"`
-		From      string    `json:"from"`
-		EmailType EmailType `json:"type"`
-		TTL       string    `json:"ttl,omitempty"`
-		LinkUrl   string    `json:"linkUrl,omitempty"`
-		Mode      string    `json:"mode,omitempty"`
+		UserID    string       `json:"userId,omitempty"`
+		Name      string       `json:"name,omitempty"`
+		To        string       `json:"to"`
+		From      string       `json:"from"`
+		EmailType EmailType    `json:"type"`
+		TTL       string       `json:"ttl,omitempty"`
+		Link      DownloadLink `json:"link ,omitempty"`
+		Mode      string       `json:"mode,omitempty"`
 	}
 
 	// MailQueue defines the interface for sending mail items to a queue

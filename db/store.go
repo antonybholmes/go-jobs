@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/antonybholmes/go-jobs"
-	awsjobs "github.com/antonybholmes/go-jobs/aws"
 	sysdb "github.com/antonybholmes/go-sys/db"
 	"github.com/antonybholmes/go-sys/log"
 	basemath "github.com/antonybholmes/go-sys/math"
@@ -19,17 +18,17 @@ type (
 
 	PostgresStore struct {
 		Pool       *pgxpool.Pool
-		EmailQueue jobs.MailQueue
 		MaxAgeDays int
 	}
 
-	// MessageSender interface {
-	// 	Send(ctx context.Context, payload []byte) error
-	// }
-
-	// OutboxPublisher interface {
-	// 	PublishOne(context.Context, MessageSender) (bool, error)
-	// }
+	JobStore interface {
+		InsertJob(ctx context.Context, job *jobs.Job) error
+		UpdateJobStatus(ctx context.Context, jobID string, status jobs.JobStatus) error
+		JobCompleted(ctx context.Context, jobID string) error
+		JobError(ctx context.Context, jobID string) error
+		CountJobs(ctx context.Context, userID string, types []jobs.JobType, maxAgeDays int) (int, error)
+		ListJobs(ctx context.Context, userID string, types []jobs.JobType, maxAgeDays int, limit int, offset int) ([]*jobs.Job, error)
+	}
 )
 
 const (
@@ -46,21 +45,30 @@ const (
 
 	// If job already exists, update its status.
 	InsertJobSql = `INSERT INTO jobs
-		(id, user_id, email, type_id, status_id)
+		(id, user_id, email, type_id, status_id, bucket)
 		VALUES 
-		(@id::uuid, @user_id::uuid, @email, @type_id, @status_id)
+		(@id::uuid, @user_id::uuid, @email, @type_id, @status_id, @bucket)
 		ON CONFLICT (id) 
 		DO UPDATE SET
 			status_id = EXCLUDED.status_id,
 			updated_at = NOW()`
 
-	UpdateJobStatusSql = `UPDATE jobs SET status_id = @status_id WHERE id = @id::uuid`
+	InsertOutboxJobSql = `INSERT INTO outbox
+		(job_id)
+		VALUES 
+		(@job_id::uuid)
+		ON CONFLICT (job_id) DO NOTHING`
+
+	UpdateJobStatusSql = `UPDATE jobs SET 
+			status_id = @status_id, 
+			updated_at = NOW() 
+		WHERE id = @id::uuid`
 
 	// Inserting job files associated with a job. If they exist, do nothing
 	InsertJobFilesSql = `INSERT INTO files 
-		(id, job_id, file_type_id, bucket, object_key, filename, content_type, size_bytes)
+		(id, job_id, file_type_id, object_key, filename, content_type, size_bytes)
 		VALUES 
-		(@id::uuid, @job_id::uuid, @file_type_id, @bucket, @object_key, @filename, @content_type, @size_bytes)
+		(@id::uuid, @job_id::uuid, @file_type_id, @object_key, @filename, @content_type, @size_bytes)
 		ON CONFLICT (id) DO NOTHING`
 
 	SelectJobUserInfoSql = `SELECT 
@@ -161,12 +169,9 @@ var (
 	}
 )
 
-func NewPostgresStore(pool *pgxpool.Pool,
-	emailQueue jobs.MailQueue,
-	runJobQueue *awsjobs.SQSJobQueue) *PostgresStore {
+func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{
 		Pool:       pool,
-		EmailQueue: emailQueue,
 		MaxAgeDays: MaxAgeDays,
 	}
 }
@@ -192,6 +197,7 @@ func (s *PostgresStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 	args := pgx.NamedArgs{
 		"id":        job.ID,
 		"status_id": JobStatusMap[job.Status],
+		"bucket":    job.Bucket,
 	}
 
 	var sql string
@@ -225,33 +231,28 @@ func (s *PostgresStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 		return fmt.Errorf("insert job: %w", err)
 	}
 
-	log.Debug().Msg("Inserting job files")
+	log.Debug().Msgf("Inserting job files: %v", job.Files)
 
 	// Insert job files associated with the job
-	err = insertJobFiles(ctx, tx, job.ID, job.Files)
+	err = insertJobFiles(ctx, tx, job, job.Files)
 
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to insert job files")
 		return fmt.Errorf("update job file: %w", err)
 	}
 
-	// _, err = tx.Exec(ctx, `INSERT INTO job_outbox (job_id, payload, created_at)
-	// 	VALUES ($1, $2, $3)`, j.ID, payload, j.CreatedAt)
-	// if err != nil {
-	// 	return fmt.Errorf("insert outbox message: %w", err)
-	// }
+	// Insert the job into the outbox for processing
+	_, err = tx.Exec(ctx, InsertOutboxJobSql,
+		pgx.NamedArgs{
+			"job_id": job.ID,
+		})
+
+	if err != nil {
+		return fmt.Errorf("insert outbox message: %w", err)
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit job transaction: %w", err)
-	}
-
-	mailItem := jobs.NewJobMailItem(job)
-
-	log.Debug().Msgf("Sending job email xx: %v %v %v %v %v %v", mailItem.EmailType, job.Type, job.Status,
-		job.User, mailItem.From, mailItem.To)
-
-	if err := s.EmailQueue.SendMail(ctx, mailItem); err != nil {
-		return fmt.Errorf("send email for job %s: %w", job.ID, err)
 	}
 
 	return nil
@@ -424,7 +425,7 @@ func (s *PostgresStore) FindJobFileById(ctx context.Context,
 	return &file, nil
 }
 
-func insertJobFiles(ctx context.Context, tx pgx.Tx, jobID string, files []*jobs.JobFile) error {
+func insertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job, files []*jobs.JobFile) error {
 	if len(files) > 0 {
 		for _, file := range files {
 
@@ -439,7 +440,7 @@ func insertJobFiles(ctx context.Context, tx pgx.Tx, jobID string, files []*jobs.
 				InsertJobFilesSql,
 				pgx.NamedArgs{
 					"id":           file.ID,
-					"job_id":       jobID,
+					"job_id":       job.ID,
 					"file_type_id": fileTypeID,
 					//"bucket":       file.Bucket,
 					"object_key":   file.ObjectKey,

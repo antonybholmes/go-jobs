@@ -1,4 +1,4 @@
-DROP TABLE IF EXISTS job_outbox;
+DROP TABLE IF EXISTS outbox;
 DROP TABLE IF EXISTS files;
 DROP TABLE IF EXISTS file_types;
 DROP TABLE IF EXISTS jobs;
@@ -68,7 +68,8 @@ CREATE INDEX IF NOT EXISTS jobs_status_id_idx
 -- Duplicate of jobs table for outbox purposes
 CREATE TABLE IF NOT EXISTS outbox (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
-    job_id uuid NOT NULL REFERENCES jobs(id),
+    job_id uuid NOT NULL UNIQUE REFERENCES jobs(id),
+    published_at TIMESTAMPTZ,
     -- The timestamp when the job was created
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -104,19 +105,4 @@ CREATE TABLE IF NOT EXISTS files (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- CREATE TRIGGER update_files_updated_at
--- BEFORE UPDATE ON files
--- FOR EACH ROW
--- EXECUTE FUNCTION update_updated_at_column();
-
-
-CREATE TABLE IF NOT EXISTS job_outbox (
-    id uuid PRIMARY KEY DEFAULT uuidv7(),
-    job_id uuid NOT NULL REFERENCES jobs(id),
-    payload jsonb NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    published_at TIMESTAMPTZ
-);
-
-CREATE INDEX IF NOT EXISTS job_outbox_pending_idx
-    ON job_outbox (job_id, created_at) WHERE published_at IS NULL;
+ 

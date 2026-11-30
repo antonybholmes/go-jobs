@@ -98,6 +98,10 @@ func MakeS3InputKey(job *jobs.Job, filename string) string {
 	return path.Join(MakeS3JobKey(job), "inputs", filename)
 }
 
+func MakeS3JobFileInputKey(job *jobs.Job, file *jobs.JobFile) string {
+	return path.Join(MakeS3JobKey(job), "inputs", file.Filename)
+}
+
 func MakeS3RandInputKey(job *jobs.Job, filename string) string {
 	id := uuid.NewV7()
 	//id := sys.NanoId()
@@ -110,8 +114,12 @@ func MakeS3RandInputKey(job *jobs.Job, filename string) string {
 
 // MakeS3JobFileOutputKey generates the S3 key for storing output files of a job.
 
-func MakeS3JobFileOutputKey(job *jobs.Job, filename string) string {
-	return path.Join(MakeS3JobKey(job), "outputs", filename)
+func MakeS3OutputKey(job *jobs.Job, file string) string {
+	return path.Join(MakeS3JobKey(job), "outputs", file)
+}
+
+func MakeS3JobFileOutputKey(job *jobs.Job, file *jobs.JobFile) string {
+	return MakeS3OutputKey(job, file.Filename)
 }
 
 // Files are given a unique identifier with a matching file extension.
@@ -125,5 +133,5 @@ func MakeS3JobFileRandOutputKey(job *jobs.Job, filename string) string {
 
 // The base key for a user's job in S3 storage. We store all files related to the job under this key.
 func MakeS3JobKey(job *jobs.Job) string {
-	return path.Join("users", job.User.ID, string(job.Type), job.ID)
+	return path.Join("users", job.User.ID, "jobs", string(job.Type), job.ID)
 }
