@@ -2,14 +2,13 @@ package jobs
 
 import (
 	"context"
-	"time"
 )
 
 type (
 	DownloadLink struct {
-		URL       string    `json:"url"`
-		File      string    `json:"text,omitempty"`
-		ExpiresAt time.Time `json:"expires_at,omitempty"`
+		URL       string `json:"url"`
+		Filename  string `json:"filename,omitempty"`
+		ExpiresAt string `json:"expires_at,omitempty"`
 	}
 
 	// Item send on the mail queue to generate emails.
@@ -30,7 +29,7 @@ type (
 		From      string       `json:"from"`
 		EmailType EmailType    `json:"type"`
 		TTL       string       `json:"ttl,omitempty"`
-		Link      DownloadLink `json:"link ,omitempty"`
+		Link      DownloadLink `json:"link"`
 		Mode      string       `json:"mode,omitempty"`
 	}
 
