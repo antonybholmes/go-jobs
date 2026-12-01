@@ -154,6 +154,22 @@ func (j *Job) OutputFiles() []*JobFile {
 	return outputs
 }
 
+func (j *Job) FormattedCreatedAt() string {
+	if j.CreatedAt.IsZero() {
+		return ""
+	}
+	return j.CreatedAt.Format("Jan 2, 2006 at 3:04 PM")
+}
+
+// FormattedCreatedAtTime returns the creation time in a human-readable format.
+// It returns only the time of day, without the date.
+func (j *Job) FormattedCreatedAtTime() string {
+	if j.CreatedAt.IsZero() {
+		return ""
+	}
+	return j.CreatedAt.Format("3:04 PM")
+}
+
 // Shallow copy of the job, including its files.
 func (j *Job) Copy() *Job {
 	newJob := *j

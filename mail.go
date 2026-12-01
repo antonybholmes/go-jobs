@@ -2,13 +2,14 @@ package jobs
 
 import (
 	"context"
+	"time"
 )
 
 type (
 	DownloadLink struct {
-		URL       string `json:"url"`
-		Filename  string `json:"filename,omitempty"`
-		ExpiresAt string `json:"expires_at,omitempty"`
+		ExpiresAt time.Time `json:"expires_at"`
+		URL       string    `json:"url"`
+		Filename  string    `json:"filename,omitempty"`
 	}
 
 	// Item send on the mail queue to generate emails.
@@ -45,6 +46,24 @@ type (
 const (
 	EmailTypeJob EmailType = "job"
 )
+
+// FormattedExpiresAt returns the expiration time in a human-readable format.
+// It returns an empty string if no expiration time is set.
+func (d DownloadLink) FormattedExpiresAt() string {
+	if d.ExpiresAt.IsZero() {
+		return ""
+	}
+	return d.ExpiresAt.Format("Jan 2, 2006 at 3:04 PM")
+}
+
+// FormattedExpiresAtTime returns the expiration time in a human-readable format.
+// It returns only the time of day, without the date.
+func (d DownloadLink) FormattedExpiresAtTime() string {
+	if d.ExpiresAt.IsZero() {
+		return ""
+	}
+	return d.ExpiresAt.Format("3:04 PM")
+}
 
 func NewJobMailItem(job *Job) *MailQueueItem {
 	return &MailQueueItem{
