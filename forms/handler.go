@@ -3,11 +3,10 @@ package forms
 import (
 	"errors"
 
-	"uuid"
-
 	"github.com/antonybholmes/go-jobs"
 	"github.com/antonybholmes/go-jobs/aws"
 	"github.com/antonybholmes/go-sys/log"
+	"github.com/antonybholmes/go-web"
 	webforms "github.com/antonybholmes/go-web/forms"
 	"github.com/antonybholmes/go-web/middleware"
 	"github.com/gin-gonic/gin"
@@ -39,18 +38,29 @@ func NewSubmitJobHandler(jobType jobs.JobType,
 	}
 }
 
-func (h *SubmitHandler) SubmitJob(c *gin.Context) error {
+func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 	user, err := middleware.GetJwtUser(c)
 
 	if err != nil {
 		c.Error(err)
-		return err
+		return nil, err
+	}
+
+	name, err := h.form.Field(c, "name")
+
+	if err != nil {
+		return nil, err
+	}
+
+	name, err = web.ValidParam(name)
+	if err != nil {
+		return nil, err
 	}
 
 	formFiles, err := h.form.GetFormFiles(c, "file")
 
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// Close opened files and remove multipart temporary files.
@@ -63,25 +73,35 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) error {
 	// defer cleanup to ensure files are closed on all return paths.
 	defer cleanup()
 
-	id := uuid.NewV7()
+	//id := uuid.NewV7()
 
 	userID := user.Subject
 
-	job := jobs.Job{
-		ID:   id.String(),
-		Type: h.jobType,
-		User: jobs.JobUser{
-			ID:    userID,
-			Email: user.Email,
-		},
-		Status: jobs.JobStatusSubmitted,
-		//CreatedAt: time.Now().UTC(),
+	// job := jobs.Job{
+	// 	ID:   id.String(),
+	// 	Type: h.jobType,
+	// 	User: jobs.JobUser{
+	// 		ID:    userID,
+	// 		Email: user.Email,
+	// 	},
+	// 	Status:    jobs.JobStatusSubmitted,
+	// 	CreatedAt: time.Now().UTC(),
+	// 	UpdatedAt: time.Now().UTC(),
+	// }
+
+	jobUser := jobs.JobUser{
+		ID:    userID,
+		Email: user.Email,
 	}
 
-	for _, formFile := range formFiles {
-		key := aws.MakeS3InputKey(&job, formFile.Filename)
+	job := jobs.NewJob(name, &jobUser, h.jobType, h.bucket)
 
-		jobFile := jobs.NewJobFile(jobs.JobFileTypeInput,
+	//files := make([]*jobs.JobFile, 0, 10)
+
+	for _, formFile := range formFiles {
+		key := aws.MakeS3InputKey(job, formFile.Filename)
+
+		jobFile := jobs.NewJobFile(jobs.FileRoleInput,
 			key,
 			formFile.Filename,
 			formFile.Size,
@@ -90,25 +110,26 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) error {
 
 		// add file to job
 		job.Files = append(job.Files, jobFile)
+		//files = append(files, jobFile)
 	}
 
 	// Store
-	if err := h.objectStore.Upload(c.Request.Context(), &job); err != nil {
+	if err := h.objectStore.Upload(c.Request.Context(), job); err != nil {
 		log.Error().Msgf("upload job file: job_id=%s error=%v", job.ID, err)
 
 		// The upload failed, so remove any partially uploaded objects.
 		cleanup()
-		return errors.New("file upload failed")
+		return nil, errors.New("file upload failed")
 
 	}
 
 	log.Debug().Msgf("sending job of type %s", job.Type)
 
 	// Send the job to the queue
-	if err := h.jobQueue.SendJob(c.Request.Context(), &job); err != nil {
+	if err := h.jobQueue.SendJob(c.Request.Context(), job); err != nil {
 		log.Error().Msgf("send job to queue: job_id=%s error=%v", job.ID, err)
 		cleanup()
-		return errors.New("could not send job to queue")
+		return nil, errors.New("could not send job to queue")
 	}
 
 	// if err := h.jobStore.CreateJob(c.Request.Context(), j); err != nil {
@@ -119,13 +140,22 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) error {
 	// 	return
 	// }
 
-	return nil
+	return job, nil
 }
 
 // Gin version of SubmitJob which can be used as a Gin route handler.
 func (h *SubmitHandler) SubmitJobHandler(c *gin.Context) {
-	if err := h.SubmitJob(c); err != nil {
+	job, err := h.SubmitJob(c)
+
+	if err != nil {
 		c.Error(err)
 		c.Abort()
 	}
+
+	// Sanitize the job before sending it in the response to strip
+	// sensitive information such as S3 bucket details and object keys.
+	// To be safe, we create a copy of the job in case the original is used elsewhere.
+	job = job.Copy().Sanitize()
+
+	web.MakeDataResp(c, string(h.jobType)+" job submitted", job)
 }

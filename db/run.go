@@ -23,7 +23,8 @@ const (
 	ListOutboxJobsSql = `SELECT 
 			j.id, 
 			j.user_id, 
-			j.email, 
+			j.email,
+			COALESCE(j.name, '') as name, 
 			jt.name as type, 
 			js.name as status,
 			j.bucket,
@@ -106,10 +107,12 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 	defer rows.Close()
 
 	for rows.Next() {
+		var jobUser jobs.JobUser
 		var job jobs.Job
 		if err := rows.Scan(&job.ID,
-			&job.User.ID,
-			&job.User.Email,
+			&jobUser.ID,
+			&jobUser.Email,
+			&job.Name,
 			&job.Type,
 			&job.Status,
 			&job.Bucket,
@@ -117,6 +120,7 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 			&job.UpdatedAt); err != nil {
 			return fmt.Errorf("scan job: %w", err)
 		}
+		job.User = &jobUser
 
 		// Job is being dispatched, update its status accordingly
 		job.Status = jobs.JobStatusDispatched

@@ -44,9 +44,9 @@ const (
 
 	// If job already exists, update its status.
 	InsertJobSql = `INSERT INTO jobs
-		(id, user_id, email, type_id, status_id, bucket)
+		(id, user_id, email, name, type_id, status_id, bucket, created_at, updated_at)
 		VALUES 
-		(@id::uuid, @user_id::uuid, @email, @type_id, @status_id, @bucket)
+		(@id::uuid, @user_id::uuid, @email, @name, @type_id, @status_id, @bucket, @created_at, @updated_at)
 		ON CONFLICT (id) 
 		DO UPDATE SET
 			status_id = EXCLUDED.status_id,
@@ -65,9 +65,9 @@ const (
 
 	// Inserting job files associated with a job. If they exist, do nothing
 	InsertJobFilesSql = `INSERT INTO files 
-		(id, job_id, file_type_id, object_key, filename, content_type, size_bytes)
+		(id, job_id, file_role_id, object_key, filename, content_type, size_bytes)
 		VALUES 
-		(@id::uuid, @job_id::uuid, @file_type_id, @object_key, @filename, @content_type, @size_bytes)
+		(@id::uuid, @job_id::uuid, @file_role_id, @object_key, @filename, @content_type, @size_bytes)
 		ON CONFLICT (id) DO NOTHING`
 
 	SelectJobUserInfoSql = `SELECT 
@@ -81,6 +81,7 @@ const (
 			j.id, 
 			j.user_id, 
 			j.email, 
+			COALESCE(j.name, '') as name,
 			jt.name as type, 
 			js.name as status,
 			j.bucket,
@@ -103,7 +104,7 @@ const (
 	ListJobFilesSql = `SELECT
 			f.id,	
 			f.job_id,
-			ft.name as type,
+			fr.name as role,
 			f.object_key,
 			f.filename,
 			f.content_type,
@@ -111,7 +112,7 @@ const (
 			f.created_at,
 			f.updated_at
 		FROM files AS f
-		JOIN file_types AS ft ON f.file_type_id = ft.id
+		JOIN file_roles AS fr ON f.file_role_id = fr.id
 		WHERE 
 			f.job_id = ANY(@ids::uuid[])`
 
@@ -119,7 +120,7 @@ const (
 	JobFileSql = `SELECT
 			f.id,	
 			f.job_id,
-			ft.name as type,
+			fr.name as role,
 			f.object_key,
 			f.filename,
 			f.content_type,
@@ -127,7 +128,7 @@ const (
 			f.created_at,
 			f.updated_at
 		FROM files AS f
-		JOIN file_types AS ft ON f.file_type_id = ft.id
+		JOIN file_roles AS fr ON f.file_role_id = fr.id
 		JOIN jobs j ON f.job_id = j.id
 		WHERE 
 			f.id = @id::uuid AND 
@@ -142,8 +143,8 @@ const (
 	JobStatusCancelledID  TypeID = 6
 
 	// Known file type IDs for the system
-	FileTypeInputID  TypeID = 1
-	FileTypeOutputID TypeID = 2
+	FileRoleInputID  TypeID = 1
+	FileRoleOutputID TypeID = 2
 )
 
 var (
@@ -161,9 +162,9 @@ var (
 		jobs.JobTypeCrispr: 2,
 	}
 
-	FileTypeMap = map[jobs.JobFileType]TypeID{
-		jobs.JobFileTypeInput:  FileTypeInputID,
-		jobs.JobFileTypeOutput: FileTypeOutputID,
+	FileRoleMap = map[jobs.FileRole]TypeID{
+		jobs.FileRoleInput:  FileRoleInputID,
+		jobs.FileRoleOutput: FileRoleOutputID,
 	}
 )
 
@@ -211,7 +212,10 @@ func (s *PostgresStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 		// Insertions need extra fields for new jobs
 		args["user_id"] = job.User.ID
 		args["email"] = job.User.Email
+		args["name"] = job.Name
 		args["type_id"] = typeID
+		args["created_at"] = job.CreatedAt
+		args["updated_at"] = job.UpdatedAt
 	} else {
 		// We need only basic job info
 		sql = UpdateJobStatusSql
@@ -324,10 +328,13 @@ func (s *PostgresStore) ListJobs(ctx context.Context,
 	//log.Debug().Msgf("listing jobs for user %s, page %v, query %s", userID, params, ListJobsSql)
 
 	for rows.Next() {
+		var jobUser jobs.JobUser
 		var job jobs.Job
+
 		if err := rows.Scan(&job.ID,
-			&job.User.ID,
-			&job.User.Email,
+			&jobUser.ID,
+			&jobUser.Email,
+			&job.Name,
 			&job.Type,
 			&job.Status,
 			&job.Bucket,
@@ -335,6 +342,8 @@ func (s *PostgresStore) ListJobs(ctx context.Context,
 			&job.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scan job: %w", err)
 		}
+		// Add the job user to the job
+		job.User = &jobUser
 		jobList = append(jobList, &job)
 	}
 
@@ -354,6 +363,10 @@ func (s *PostgresStore) ListJobs(ctx context.Context,
 }
 
 func (s *PostgresStore) addJobFilesToJobs(ctx context.Context, jobList []*jobs.Job) error {
+	if len(jobList) == 0 {
+		return nil
+	}
+
 	ids := make([]string, 0, len(jobList))
 	jobMap := make(map[string]*jobs.Job, len(jobList))
 
@@ -362,42 +375,41 @@ func (s *PostgresStore) addJobFilesToJobs(ctx context.Context, jobList []*jobs.J
 		jobMap[job.ID] = job
 	}
 
-	if len(ids) > 0 {
-		fileRows, err := s.Pool.Query(ctx,
-			ListJobFilesSql,
-			pgx.NamedArgs{
-				"ids": ids,
-				//"max_age_days": s.MaxAgeDays,
-			})
+	fileRows, err := s.Pool.Query(ctx,
+		ListJobFilesSql,
+		pgx.NamedArgs{
+			"ids": ids,
+			//"max_age_days": s.MaxAgeDays,
+		})
 
-		if err != nil {
-			return fmt.Errorf("list job files: %w", err)
-		}
-
-		defer fileRows.Close()
-
-		for fileRows.Next() {
-			var jobID string
-			var file jobs.JobFile
-			if err := fileRows.Scan(&file.ID,
-				&jobID,
-				&file.Type,
-				&file.ObjectKey,
-				&file.Filename,
-				&file.ContentType,
-				&file.SizeBytes,
-				&file.CreatedAt,
-				&file.UpdatedAt); err != nil {
-				return fmt.Errorf("scan job file: %w", err)
-			}
-
-			jobMap[jobID].Files = append(jobMap[jobID].Files, &file)
-		}
-
-		if err := fileRows.Err(); err != nil {
-			return fmt.Errorf("list job files: %w", err)
-		}
+	if err != nil {
+		return fmt.Errorf("list job files: %w", err)
 	}
+
+	defer fileRows.Close()
+
+	for fileRows.Next() {
+		var jobID string
+		var file jobs.JobFile
+		if err := fileRows.Scan(&file.ID,
+			&jobID,
+			&file.Role,
+			&file.ObjectKey,
+			&file.Filename,
+			&file.ContentType,
+			&file.SizeBytes,
+			&file.CreatedAt,
+			&file.UpdatedAt); err != nil {
+			return fmt.Errorf("scan job file: %w", err)
+		}
+
+		jobMap[jobID].Files = append(jobMap[jobID].Files, &file)
+	}
+
+	if err := fileRows.Err(); err != nil {
+		return fmt.Errorf("list job files: %w", err)
+	}
+
 	return nil
 }
 
@@ -421,7 +433,7 @@ func (s *PostgresStore) FindJobFileById(ctx context.Context,
 	var jobIDScan string
 	if err := row.Scan(&file.ID,
 		&jobIDScan,
-		&file.Type,
+		&file.Role,
 		&file.ObjectKey,
 		&file.Filename,
 		&file.ContentType,
@@ -436,32 +448,37 @@ func (s *PostgresStore) FindJobFileById(ctx context.Context,
 }
 
 func InsertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job) error {
-	if len(job.Files) > 0 {
-		for _, file := range job.Files {
+	if len(job.Files) == 0 {
+		return nil
+	}
 
-			log.Debug().Msgf("Inserting job file: %v", file)
+	for _, file := range job.Files {
 
-			fileTypeID, ok := FileTypeMap[file.Type]
-			if !ok {
-				return fmt.Errorf("unknown job file type: %s", file.Type)
-			}
+		log.Debug().Msgf("Inserting job file: %v", file)
 
-			_, err := tx.Exec(ctx,
-				InsertJobFilesSql,
-				pgx.NamedArgs{
-					"id":           file.ID,
-					"job_id":       job.ID,
-					"file_type_id": fileTypeID,
-					//"bucket":       file.Bucket,
-					"object_key":   file.ObjectKey,
-					"filename":     file.Filename,
-					"content_type": file.ContentType,
-					"size_bytes":   file.SizeBytes,
-				})
+		// Default to input for unknown file roles.
+		fileRoleID := FileRoleInputID
 
-			if err != nil {
-				return fmt.Errorf("insert job file: %w", err)
-			}
+		// If file appears to be an output file, use the output role.
+		if file.Role == jobs.FileRoleOutput {
+			fileRoleID = FileRoleOutputID
+		}
+
+		_, err := tx.Exec(ctx,
+			InsertJobFilesSql,
+			pgx.NamedArgs{
+				"id":           file.ID,
+				"job_id":       job.ID,
+				"file_role_id": fileRoleID,
+				//"bucket":       file.Bucket,
+				"object_key":   file.ObjectKey,
+				"filename":     file.Filename,
+				"content_type": file.ContentType,
+				"size_bytes":   file.SizeBytes,
+			})
+
+		if err != nil {
+			return fmt.Errorf("insert job file: %w", err)
 		}
 	}
 
