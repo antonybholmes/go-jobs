@@ -25,15 +25,16 @@ type (
 	}
 
 	JobFile struct {
-		CreatedAt   time.Time     `json:"createdAt"`
-		UpdatedAt   time.Time     `json:"updatedAt"`
-		Content     io.ReadSeeker `json:"-"`
-		ID          string        `json:"id"`
-		Type        JobFileType   `json:"type"`
-		ObjectKey   string        `json:"objectKey"`
-		Filename    string        `json:"filename"`
-		ContentType string        `json:"contentType"`
-		SizeBytes   int64         `json:"sizeBytes"`
+		CreatedAt time.Time     `json:"createdAt"`
+		UpdatedAt time.Time     `json:"updatedAt"`
+		Content   io.ReadSeeker `json:"-"`
+		ID        string        `json:"id"`
+		Type      JobFileType   `json:"type"`
+		// Keys are stripped from public job representations.
+		ObjectKey   string `json:"objectKey,omitempty"`
+		Filename    string `json:"filename"`
+		ContentType string `json:"contentType"`
+		SizeBytes   int64  `json:"sizeBytes"`
 	}
 
 	// Job represents a unit of work to be processed.
@@ -48,7 +49,7 @@ type (
 		// The S3 bucket where job files are stored.
 		// This is not exposed in the JSON representation since users
 		// do not need to see the underlying storage details.
-		Bucket    string     `json:"bucket"`
+		Bucket    string     `json:"bucket,omitempty"`
 		Status    JobStatus  `json:"status,omitempty"`
 		CreatedAt time.Time  `json:"createdAt"`
 		UpdatedAt time.Time  `json:"updatedAt"`

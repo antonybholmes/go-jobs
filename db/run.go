@@ -50,7 +50,10 @@ func NewPostgresRunStore(postgresStore *PostgresStore, runJobQueue *awsjobs.SQSJ
 	}
 }
 
-func (s *PostgresRunStore) UpdateJobStatus(ctx context.Context, jobID string, status jobs.JobStatus) error {
+// UpdateJobStatus updates the job status and inserts any associated job files.
+// When using job pointers, the job id should remain the same since this is
+// the identifier used to update the existing job record.
+func (s *PostgresRunStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) error {
 
 	tx, err := s.Store.Pool.Begin(ctx)
 	if err != nil {
@@ -61,12 +64,17 @@ func (s *PostgresRunStore) UpdateJobStatus(ctx context.Context, jobID string, st
 	_, err = tx.Exec(ctx,
 		UpdateJobStatusSql,
 		pgx.NamedArgs{
-			"id":        jobID,
-			"status_id": JobStatusMap[status],
+			"id":        job.ID,
+			"status_id": JobStatusMap[job.Status],
 		})
 
 	if err != nil {
 		return fmt.Errorf("update job status: %w", err)
+	}
+
+	// if output job, insert the output files into the database
+	if err := InsertJobFiles(ctx, tx, job); err != nil {
+		return fmt.Errorf("insert job files: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -74,14 +82,6 @@ func (s *PostgresRunStore) UpdateJobStatus(ctx context.Context, jobID string, st
 	}
 
 	return nil
-}
-
-func (s *PostgresRunStore) JobCompleted(ctx context.Context, jobID string) error {
-	return s.UpdateJobStatus(ctx, jobID, jobs.JobStatusCompleted)
-}
-
-func (s *PostgresRunStore) JobError(ctx context.Context, jobID string) error {
-	return s.UpdateJobStatus(ctx, jobID, jobs.JobStatusError)
 }
 
 // FlushJobs processes jobs from the outbox, sends them to the job queue, and deletes them from the outbox.

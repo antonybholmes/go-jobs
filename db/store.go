@@ -32,7 +32,6 @@ type (
 )
 
 const (
-	PageSize   = 100
 	MaxAgeDays = 30
 
 	CountJobsSql = `SELECT 
@@ -131,9 +130,8 @@ const (
 		JOIN file_types AS ft ON f.file_type_id = ft.id
 		JOIN jobs j ON f.job_id = j.id
 		WHERE 
-			f.job_id = @id::uuid AND 
-			j.user_id = @user_id::uuid AND
-			(@max_age_days < 0 OR j.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))`
+			f.id = @id::uuid AND 
+			j.user_id = @user_id::uuid`
 
 	// Special, known job status IDs for the system
 	JobStatusSubmittedID  TypeID = 1
@@ -234,7 +232,7 @@ func (s *PostgresStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 	log.Debug().Msgf("Inserting job files: %v", job.Files)
 
 	// Insert job files associated with the job
-	err = insertJobFiles(ctx, tx, job, job.Files)
+	err = InsertJobFiles(ctx, tx, job)
 
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to insert job files")
@@ -265,7 +263,7 @@ func (s *PostgresStore) CountJobs(ctx context.Context,
 	jobTypes []string,
 	pageSize int) (*sysdb.RecordStats, error) {
 	// Must request at least one job per page and no more than PageSize.
-	pageSize = basemath.Clamp(pageSize, 1, PageSize)
+	pageSize = basemath.Clamp(pageSize, 1, sysdb.MaxPageSize)
 
 	params := pgx.NamedArgs{
 		"user_id":      userID,
@@ -291,18 +289,21 @@ func (s *PostgresStore) CountJobs(ctx context.Context,
 
 // List all jobs for a given user.
 // Page size will be clamped to the range [1, PageSize].
+// Page numbers start at 1.
 func (s *PostgresStore) ListJobs(ctx context.Context,
 	userID string,
 	jobTypes []string,
-	page int,
-	pageSize int) ([]*jobs.Job, error) {
-	// user cannot request more than PageSize jobs per page.
-	pageSize = basemath.Clamp(pageSize, 1, PageSize)
+	page *sysdb.RecordPage) ([]*jobs.Job, error) {
+
+	if page == nil {
+		page = sysdb.DefaultRecordPage
+	}
 
 	params := pgx.NamedArgs{
-		"user_id": userID,
-		"limit":   pageSize,
-		"offset":  (page - 1) * pageSize,
+		"user_id":      userID,
+		"max_age_days": s.MaxAgeDays,
+		"limit":        page.PageSize,
+		"offset":       (page.Page - 1) * page.PageSize,
 	}
 
 	if len(jobTypes) > 0 {
@@ -320,6 +321,8 @@ func (s *PostgresStore) ListJobs(ctx context.Context,
 
 	jobList := make([]*jobs.Job, 0)
 
+	//log.Debug().Msgf("listing jobs for user %s, page %v, query %s", userID, params, ListJobsSql)
+
 	for rows.Next() {
 		var job jobs.Job
 		if err := rows.Scan(&job.ID,
@@ -336,12 +339,14 @@ func (s *PostgresStore) ListJobs(ctx context.Context,
 	}
 
 	if err := rows.Err(); err != nil {
+		log.Debug().Msgf("error listing jobs: %v", err)
 		return nil, fmt.Errorf("list jobs: %w", err)
 	}
 
 	// get all files for all jobs and allocate to each job
 
 	if err := s.addJobFilesToJobs(ctx, jobList); err != nil {
+		log.Debug().Msgf("error adding job files to jobs: %v", err)
 		return nil, fmt.Errorf("add job files to jobs: %w", err)
 	}
 
@@ -361,8 +366,8 @@ func (s *PostgresStore) addJobFilesToJobs(ctx context.Context, jobList []*jobs.J
 		fileRows, err := s.Pool.Query(ctx,
 			ListJobFilesSql,
 			pgx.NamedArgs{
-				"ids":          ids,
-				"max_age_days": s.MaxAgeDays,
+				"ids": ids,
+				//"max_age_days": s.MaxAgeDays,
 			})
 
 		if err != nil {
@@ -399,13 +404,18 @@ func (s *PostgresStore) addJobFilesToJobs(ctx context.Context, jobList []*jobs.J
 func (s *PostgresStore) FindJobFileById(ctx context.Context,
 	userID string,
 	jobFileID string) (*jobs.JobFile, error) {
+
+	params := pgx.NamedArgs{
+		"id":      jobFileID,
+		"user_id": userID,
+		//"max_age_days": s.MaxAgeDays,
+	}
+
+	log.Debug().Msgf("finding job file for user %s, file %s, query %s, params %v", userID, jobFileID, JobFileSql, params)
+
 	row := s.Pool.QueryRow(ctx,
 		JobFileSql,
-		pgx.NamedArgs{
-			"user_id":      userID,
-			"id":           jobFileID,
-			"max_age_days": s.MaxAgeDays,
-		})
+		params)
 
 	var file jobs.JobFile
 	var jobIDScan string
@@ -425,9 +435,9 @@ func (s *PostgresStore) FindJobFileById(ctx context.Context,
 	return &file, nil
 }
 
-func insertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job, files []*jobs.JobFile) error {
-	if len(files) > 0 {
-		for _, file := range files {
+func InsertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job) error {
+	if len(job.Files) > 0 {
+		for _, file := range job.Files {
 
 			log.Debug().Msgf("Inserting job file: %v", file)
 
