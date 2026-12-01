@@ -94,6 +94,10 @@ const (
 	JobQueueItemTypeStatus JobQueueItemType = "status"
 )
 
+var (
+	nyLoc, _ = time.LoadLocation("America/New_York")
+)
+
 // Sanitize removes sensitive information from the job file, making it safe for public exposure.
 func (f *JobFile) Sanitize() *JobFile {
 	f.ObjectKey = ""
@@ -158,7 +162,13 @@ func (j *Job) FormattedCreatedAt() string {
 	if j.CreatedAt.IsZero() {
 		return ""
 	}
-	return j.CreatedAt.Format("Jan 2, 2006 at 3:04 PM")
+
+	loc := nyLoc
+	if loc == nil {
+		loc = time.Local
+	}
+
+	return j.CreatedAt.In(loc).Format("Jan 2, 2006 at 3:04 PM")
 }
 
 // FormattedCreatedAtTime returns the creation time in a human-readable format.
@@ -167,7 +177,13 @@ func (j *Job) FormattedCreatedAtTime() string {
 	if j.CreatedAt.IsZero() {
 		return ""
 	}
-	return j.CreatedAt.Format("3:04 PM")
+
+	loc := nyLoc
+	if loc == nil {
+		loc = time.Local
+	}
+
+	return j.CreatedAt.In(loc).Format("3:04 PM")
 }
 
 // Shallow copy of the job, including its files.
