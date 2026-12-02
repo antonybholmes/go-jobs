@@ -24,7 +24,7 @@ const (
 			j.id, 
 			j.user_id, 
 			j.email,
-			COALESCE(j.name, '') as name, 
+			j.name, 
 			jt.name as type, 
 			js.name as status,
 			j.bucket,

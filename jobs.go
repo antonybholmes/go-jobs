@@ -86,10 +86,10 @@ const (
 	//JobStatusQueued     JobStatus = "queued"
 	JobStatusDispatched JobStatus = "dispatched"
 	JobStatusRunning    JobStatus = "running"
+	JobStatusCompleted  JobStatus = "completed"
 	JobStatusError      JobStatus = "error"
 	JobStatusCancelled  JobStatus = "cancelled"
 	//JobStatusFailed     JobStatus = "failed"
-	JobStatusCompleted JobStatus = "completed"
 
 	JobQueueItemTypeSubmit JobQueueItemType = "submit"
 	JobQueueItemTypeStatus JobQueueItemType = "status"

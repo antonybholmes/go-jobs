@@ -81,7 +81,7 @@ const (
 			j.id, 
 			j.user_id, 
 			j.email, 
-			COALESCE(j.name, '') as name,
+			j.name,
 			jt.name as type, 
 			js.name as status,
 			j.bucket,
@@ -95,10 +95,10 @@ const (
 			(@types::text[] IS NULL OR jt.name = ANY(@types::text[])) AND
 			-- no older than 30 days
 			(@max_age_days < 0 OR j.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))
-		ORDER BY 
-			jt.name DESC,
-			js.name DESC,
-			j.created_at DESC
+		ORDER BY
+			-- order by creation date and status e.g. submitted, dispatched, running, completed, failed
+			j.created_at DESC,
+			js.id DESC
 		LIMIT @limit OFFSET @offset`
 
 	ListJobFilesSql = `SELECT

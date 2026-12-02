@@ -51,8 +51,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     status_id INTEGER NOT NULL REFERENCES job_statuses(id) ON DELETE CASCADE,
     user_id uuid NOT NULL,
     email TEXT NOT NULL,
-    name TEXT,
-    description TEXT,
+    name TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
     bucket TEXT NOT NULL,
     -- The timestamp when the job was created
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
