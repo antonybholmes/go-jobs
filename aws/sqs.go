@@ -7,23 +7,23 @@ import (
 
 	"github.com/antonybholmes/go-jobs"
 
-	awssys "github.com/antonybholmes/go-sys/aws"
 	"github.com/antonybholmes/go-sys/log"
+	awsweb "github.com/antonybholmes/go-web/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 )
 
 type (
 	SQSJobConsumer struct {
-		Consumer *awssys.SQSConsumer
+		Consumer *awsweb.SQSConsumer
 	}
 
 	SQSJobQueue struct {
-		Sender *awssys.SQSSender
+		Sender *awsweb.SQSSender
 	}
 )
 
-func NewSQSJobConsumer(consumer *awssys.SQSConsumer) *SQSJobConsumer {
+func NewSQSJobConsumer(consumer *awsweb.SQSConsumer) *SQSJobConsumer {
 	return &SQSJobConsumer{
 		Consumer: consumer,
 	}
@@ -35,7 +35,7 @@ func (c *SQSJobConsumer) Consume(ctx context.Context,
 	f func(ctx context.Context, job *jobs.Job) error) {
 	c.Consumer.Consume(ctx, func(ctx context.Context, message sqstypes.Message) error {
 
-		messageID := awssys.GetMessageID(message)
+		messageID := awsweb.GetMessageID(message)
 
 		var m jobs.Job //QueueItem
 
@@ -52,7 +52,7 @@ func (c *SQSJobConsumer) Consume(ctx context.Context,
 }
 
 func NewSQSJobQueue(client *sqs.Client, queueUrl string) *SQSJobQueue {
-	sender := awssys.NewSQSSender(client, queueUrl)
+	sender := awsweb.NewSQSSender(client, queueUrl)
 
 	return &SQSJobQueue{Sender: sender}
 }

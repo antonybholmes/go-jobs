@@ -6,9 +6,9 @@ import (
 	"github.com/antonybholmes/go-jobs"
 	"github.com/antonybholmes/go-jobs/aws"
 	"github.com/antonybholmes/go-sys/log"
+	"github.com/antonybholmes/go-users/middleware"
 	"github.com/antonybholmes/go-web"
 	webforms "github.com/antonybholmes/go-web/forms"
-	"github.com/antonybholmes/go-web/middleware"
 	"github.com/gin-gonic/gin"
 )
 

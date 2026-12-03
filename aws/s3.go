@@ -10,17 +10,17 @@ import (
 	"uuid"
 
 	"github.com/antonybholmes/go-jobs"
-	awssys "github.com/antonybholmes/go-sys/aws"
 	sysfiles "github.com/antonybholmes/go-sys/files"
+	awsweb "github.com/antonybholmes/go-web/aws"
 )
 
 type (
 	S3JobStore struct {
-		s3Store *awssys.S3Store
+		s3Store *awsweb.S3Store
 	}
 )
 
-func NewS3JobStore(s3Store *awssys.S3Store) *S3JobStore {
+func NewS3JobStore(s3Store *awsweb.S3Store) *S3JobStore {
 	return &S3JobStore{
 		s3Store: s3Store,
 	}

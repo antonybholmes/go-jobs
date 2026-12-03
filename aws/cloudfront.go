@@ -2,7 +2,7 @@ package aws
 
 import (
 	"github.com/antonybholmes/go-jobs"
-	awssys "github.com/antonybholmes/go-sys/aws"
+	awssys "github.com/antonybholmes/go-web/aws"
 )
 
 type (

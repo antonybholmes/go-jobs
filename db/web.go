@@ -6,8 +6,8 @@ import (
 
 	"github.com/antonybholmes/go-jobs"
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
-	awssys "github.com/antonybholmes/go-sys/aws"
 	sysdb "github.com/antonybholmes/go-sys/db"
+	awsweb "github.com/antonybholmes/go-web/aws"
 )
 
 type (
@@ -17,7 +17,7 @@ type (
 	}
 
 	WebStore interface {
-		JobFileOneHourPresignedUrl(ctx context.Context, userID string, jobFileID string) (*awssys.SignedURL, error)
+		JobFileOneHourPresignedUrl(ctx context.Context, userID string, jobFileID string) (*awsweb.SignedURL, error)
 		ListJobs(ctx context.Context, userID string, jobTypes []string, page *sysdb.RecordPage) ([]*jobs.Job, error)
 	}
 )
@@ -31,7 +31,7 @@ func NewPostgresWebStore(store *PostgresStore, cloudFrontJobStore *awsjobs.Cloud
 
 func (s *PostgresWebStore) JobFileOneHourPresignedUrl(ctx context.Context,
 	userID string,
-	jobFileID string) (*awssys.SignedURL, error) {
+	jobFileID string) (*awsweb.SignedURL, error) {
 
 	file, err := s.Store.FindJobFileById(ctx, userID, jobFileID)
 	if err != nil {
