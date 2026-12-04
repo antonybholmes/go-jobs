@@ -1,0 +1,112 @@
+package handlers
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/antonybholmes/go-jobs/local"
+
+	dbjobs "github.com/antonybholmes/go-jobs/db"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
+
+	"github.com/antonybholmes/go-jobs"
+	awsjobs "github.com/antonybholmes/go-jobs/aws"
+	"github.com/antonybholmes/go-sys/log"
+	awsweb "github.com/antonybholmes/go-web/aws"
+)
+
+type (
+	SubmitJobConsumer struct {
+		sqsConsumer *awsweb.SQSConsumer
+		client      *sqs.Client
+		s3Store     *awsweb.S3Store
+		s3JobStore  *awsjobs.S3JobStore
+		runJobQueue *awsjobs.SQSJobQueue
+		emailQueue  jobs.MailQueue
+		dbStore     *dbjobs.PostgresStore
+	}
+
+	RunJobConsumer struct {
+		processor   local.JobProcessor
+		sqsConsumer *awsweb.SQSConsumer
+	}
+)
+
+func NewSubmitJobConsumer(sqsConsumer *awsweb.SQSConsumer,
+	sqsClient *sqs.Client,
+	s3Store *awsweb.S3Store,
+	s3JobStore *awsjobs.S3JobStore,
+	dbStore *dbjobs.PostgresStore,
+	runJobQueue *awsjobs.SQSJobQueue,
+	emailQueue jobs.MailQueue,
+) *SubmitJobConsumer {
+	return &SubmitJobConsumer{
+		sqsConsumer: sqsConsumer,
+		client:      sqsClient,
+		runJobQueue: runJobQueue,
+		s3Store:     s3Store,
+		s3JobStore:  s3JobStore,
+		emailQueue:  emailQueue,
+		dbStore:     dbStore,
+	}
+}
+
+func (c *SubmitJobConsumer) ConsumeJobs(ctx context.Context) error {
+
+	consumer := awsjobs.NewSQSJobConsumer(c.sqsConsumer)
+
+	consumer.Consume(ctx, func(ctx context.Context, job *jobs.Job) error {
+		// Process the job here
+
+		log.Debug().Msgf("Processing submit job: job ID: %v, status: %v, type: %v  ", job.ID, job.Status, jobs.JobStatusSubmitted)
+
+		// add bucket and other necessary metadata to the job
+		job.Bucket = c.s3Store.Bucket()
+
+		// we must add keys to each job file
+		for _, file := range job.Files {
+			file.ObjectKey = awsjobs.MakeS3JobFileInputKey(job, file)
+		}
+
+		if err := c.dbStore.InsertJob(ctx, job); err != nil {
+			return err
+		}
+
+		// Send a submitted email
+		mailItem := jobs.NewJobMailItem(job)
+
+		if err := c.emailQueue.SendMail(ctx, mailItem); err != nil {
+			return fmt.Errorf("send email for job %s: %w", job.ID, err)
+		}
+
+		return nil
+
+	})
+
+	return nil
+}
+
+func NewRunJobConsumer(
+	sqsConsumer *awsweb.SQSConsumer,
+	processor local.JobProcessor,
+) *RunJobConsumer {
+	return &RunJobConsumer{
+		processor:   processor,
+		sqsConsumer: sqsConsumer,
+	}
+}
+
+func (c *RunJobConsumer) ConsumeJobs(ctx context.Context, handler local.JobFunc) error {
+
+	consumer := awsjobs.NewSQSJobConsumer(c.sqsConsumer)
+
+	consumer.Consume(ctx, func(ctx context.Context, job *jobs.Job) error {
+		// Process the job here
+
+		log.Debug().Msgf("Processing job: job ID: %v, status: %v, type: %v", job.ID, job.Status, job.Type)
+
+		return c.processor.ProcessFile(ctx, job, handler)
+	})
+
+	return nil
+}

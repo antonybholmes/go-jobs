@@ -13,8 +13,8 @@ import (
 
 type (
 	PostgresRunStore struct {
-		Store       *PostgresStore
-		RunJobQueue *awsjobs.SQSJobQueue
+		Store        *PostgresStore
+		WorkerQueues map[jobs.JobType]*awsjobs.SQSJobQueue
 		//EmailQueue  jobs.MailQueue
 	}
 )
@@ -43,10 +43,10 @@ const (
 	UpdateOutboxJobSql = `UPDATE outbox SET published_at = now(), updated_at = now() WHERE job_id = @job_id::uuid`
 )
 
-func NewPostgresRunStore(postgresStore *PostgresStore, runJobQueue *awsjobs.SQSJobQueue) *PostgresRunStore {
+func NewPostgresRunStore(postgresStore *PostgresStore, workerQueues map[jobs.JobType]*awsjobs.SQSJobQueue) *PostgresRunStore {
 	return &PostgresRunStore{
-		Store:       postgresStore,
-		RunJobQueue: runJobQueue,
+		Store:        postgresStore,
+		WorkerQueues: workerQueues,
 		//EmailQueue:  emailQueue,
 	}
 }
@@ -136,7 +136,12 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 		log.Debug().Msgf("dispatching %v", job.ID)
 		log.Debug().Msgf("job details: %v %v", job.Files[0].ID, job.Files[0].ObjectKey)
 
-		if err := s.RunJobQueue.SendJob(ctx, job); err != nil {
+		workerQueue, ok := s.WorkerQueues[job.Type]
+		if !ok {
+			return fmt.Errorf("worker queue for test not found")
+		}
+
+		if err := workerQueue.SendJob(ctx, job); err != nil {
 			log.Error().Str("jobId", job.ID).Err(err).Msg("Failed to send job to queue")
 			return err
 		}
