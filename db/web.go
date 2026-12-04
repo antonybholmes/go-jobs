@@ -6,6 +6,7 @@ import (
 
 	"github.com/antonybholmes/go-jobs"
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
+
 	sysdb "github.com/antonybholmes/go-sys/db"
 	awsweb "github.com/antonybholmes/go-web/aws"
 )
@@ -47,17 +48,17 @@ func (s *PostgresWebStore) JobFileOneHourPresignedUrl(ctx context.Context,
 }
 
 func (s *PostgresWebStore) ListJobs(ctx context.Context, userID string, jobTypes []string,
-	page *sysdb.RecordPage) ([]*jobs.Job, error) {
-	jobs, err := s.Store.ListJobs(ctx, userID, jobTypes, page)
+	page *sysdb.RecordPage) (*JobSearchResult, error) {
+	results, err := s.Store.ListJobs(ctx, userID, jobTypes, page)
 
 	if err != nil {
 		return nil, fmt.Errorf("list jobs: %w", err)
 	}
 
 	// sanitize job files
-	for _, job := range jobs {
+	for _, job := range results.Jobs {
 		job.Sanitize()
 	}
 
-	return jobs, nil
+	return results, nil
 }

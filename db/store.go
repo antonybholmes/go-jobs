@@ -21,13 +21,18 @@ type (
 		MaxAgeDays int
 	}
 
+	JobSearchResult struct {
+		Jobs  []*jobs.Job        `json:"jobs"`
+		Stats *sysdb.RecordStats `json:"stats"`
+	}
+
 	JobStore interface {
 		InsertJob(ctx context.Context, job *jobs.Job) error
 		UpdateJobStatus(ctx context.Context, jobID string, status jobs.JobStatus) error
 		JobCompleted(ctx context.Context, jobID string) error
 		JobError(ctx context.Context, jobID string) error
 		CountJobs(ctx context.Context, userID string, types []jobs.JobType, maxAgeDays int) (int, error)
-		ListJobs(ctx context.Context, userID string, types []jobs.JobType, maxAgeDays int, limit int, offset int) ([]*jobs.Job, error)
+		ListJobs(ctx context.Context, userID string, types []jobs.JobType, maxAgeDays int, page *sysdb.RecordPage) (*JobSearchResult, error)
 	}
 )
 
@@ -168,6 +173,13 @@ var (
 	}
 )
 
+func NewJobSearchResult(jobs []*jobs.Job, stats *sysdb.RecordStats) *JobSearchResult {
+	return &JobSearchResult{
+		Jobs:  jobs,
+		Stats: stats,
+	}
+}
+
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{
 		Pool:       pool,
@@ -284,11 +296,11 @@ func (s *PostgresStore) CountJobs(ctx context.Context,
 		return nil, fmt.Errorf("count jobs: %w", err)
 	}
 
-	pages := (count + pageSize - 1) / pageSize
+	//pages := (count + pageSize - 1) / pageSize
 
-	stats := sysdb.RecordStats{Count: count, Pages: pages, PageSize: pageSize}
+	stats := sysdb.NewRecordStats(count, pageSize)
 
-	return &stats, nil
+	return stats, nil
 }
 
 // List all jobs for a given user.
@@ -297,13 +309,29 @@ func (s *PostgresStore) CountJobs(ctx context.Context,
 func (s *PostgresStore) ListJobs(ctx context.Context,
 	userID string,
 	jobTypes []string,
-	page *sysdb.RecordPage) ([]*jobs.Job, error) {
+	page *sysdb.RecordPage) (*JobSearchResult, error) {
 
 	if page == nil {
 		page = sysdb.DefaultRecordPage
 	}
 
+	// first count records
+	var count int
+
 	params := pgx.NamedArgs{
+		"user_id":      userID,
+		"max_age_days": s.MaxAgeDays,
+	}
+
+	if err := s.Pool.QueryRow(ctx, CountJobsSql, params).Scan(&count); err != nil {
+		return nil, fmt.Errorf("count jobs: %w", err)
+	}
+
+	//pages := (count + pageSize - 1) / pageSize
+
+	stats := sysdb.NewRecordStats(count, page.PageSize)
+
+	params = pgx.NamedArgs{
 		"user_id":      userID,
 		"max_age_days": s.MaxAgeDays,
 		"limit":        page.PageSize,
@@ -359,7 +387,9 @@ func (s *PostgresStore) ListJobs(ctx context.Context,
 		return nil, fmt.Errorf("add job files to jobs: %w", err)
 	}
 
-	return jobList, nil
+	results := NewJobSearchResult(jobList, stats)
+
+	return results, nil
 }
 
 func (s *PostgresStore) addJobFilesToJobs(ctx context.Context, jobList []*jobs.Job) error {
