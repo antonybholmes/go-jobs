@@ -2,15 +2,11 @@ package jobs
 
 import (
 	"context"
-	"time"
+
+	"github.com/antonybholmes/go-web"
 )
 
 type (
-	DownloadLink struct {
-		ExpiresAt time.Time `json:"expires_at"`
-		URL       string    `json:"url"`
-		Filename  string    `json:"filename,omitempty"`
-	}
 
 	// Item send on the mail queue to generate emails.
 	// It is defined in jobs because one of its functions
@@ -24,14 +20,14 @@ type (
 		Payload *Payload `json:"payload,omitempty"`
 		Job     *Job     `json:"job,omitempty"`
 		// Name of the user, if applicable.
-		UserID    string       `json:"userId,omitempty"`
-		Name      string       `json:"name,omitempty"`
-		To        string       `json:"to"`
-		From      string       `json:"from"`
-		EmailType EmailType    `json:"type"`
-		TTL       string       `json:"ttl,omitempty"`
-		Link      DownloadLink `json:"link"`
-		Mode      string       `json:"mode,omitempty"`
+		UserID    string                   `json:"userId,omitempty"`
+		Name      string                   `json:"name,omitempty"`
+		To        string                   `json:"to"`
+		From      string                   `json:"from"`
+		EmailType EmailType                `json:"type"`
+		TTL       string                   `json:"ttl,omitempty"`
+		Links     map[string]web.SignedURL `json:"links,omitempty"`
+		Mode      string                   `json:"mode,omitempty"`
 	}
 
 	// MailQueue defines the interface for sending mail items to a queue
@@ -46,24 +42,6 @@ type (
 const (
 	EmailTypeJob EmailType = "job"
 )
-
-// FormattedExpiresAt returns the expiration time in a human-readable format.
-// It returns an empty string if no expiration time is set.
-func (d DownloadLink) FormattedExpiresAt() string {
-	if d.ExpiresAt.IsZero() {
-		return ""
-	}
-	return d.ExpiresAt.Format("Jan 2, 2006 at 3:04 PM")
-}
-
-// FormattedExpiresAtTime returns the expiration time in a human-readable format.
-// It returns only the time of day, without the date.
-func (d DownloadLink) FormattedExpiresAtTime() string {
-	if d.ExpiresAt.IsZero() {
-		return ""
-	}
-	return d.ExpiresAt.Format("3:04 PM")
-}
 
 func NewJobMailItem(job *Job) *MailQueueItem {
 	return &MailQueueItem{

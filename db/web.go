@@ -8,7 +8,7 @@ import (
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
 
 	sysdb "github.com/antonybholmes/go-sys/db"
-	awsweb "github.com/antonybholmes/go-web/aws"
+	"github.com/antonybholmes/go-web"
 )
 
 type (
@@ -18,8 +18,9 @@ type (
 	}
 
 	WebStore interface {
-		JobFileOneHourPresignedUrl(ctx context.Context, userID string, jobFileID string) (*awsweb.SignedURL, error)
-		ListJobs(ctx context.Context, userID string, jobTypes []string, page *sysdb.RecordPage) ([]*jobs.Job, error)
+		JobFileOneHourPresignedUrl(ctx context.Context, userID string, jobFileID string) (*web.SignedURL, error)
+		SearchJobs(ctx context.Context, userID string, jobTypes []string, page *sysdb.RecordPage) ([]*jobs.Job, error)
+		SearchAllJobs(ctx context.Context, jobTypes []string, page *sysdb.RecordPage) ([]*jobs.Job, error)
 	}
 )
 
@@ -32,7 +33,7 @@ func NewPostgresWebStore(store *PostgresStore, cloudFrontJobStore *awsjobs.Cloud
 
 func (s *PostgresWebStore) JobFileOneHourPresignedUrl(ctx context.Context,
 	userID string,
-	jobFileID string) (*awsweb.SignedURL, error) {
+	jobFileID string) (*web.SignedURL, error) {
 
 	file, err := s.Store.FindJobFileById(ctx, userID, jobFileID)
 	if err != nil {
@@ -47,9 +48,25 @@ func (s *PostgresWebStore) JobFileOneHourPresignedUrl(ctx context.Context,
 	return signedURL, nil
 }
 
-func (s *PostgresWebStore) ListJobs(ctx context.Context, userID string, jobTypes []string,
+func (s *PostgresWebStore) SearchJobs(ctx context.Context, userID string, jobTypes []string,
 	page *sysdb.RecordPage) (*JobSearchResult, error) {
-	results, err := s.Store.ListJobs(ctx, userID, jobTypes, page)
+	results, err := s.Store.SearchJobs(ctx, userID, jobTypes, page)
+
+	if err != nil {
+		return nil, fmt.Errorf("list jobs: %w", err)
+	}
+
+	// sanitize job files
+	for _, job := range results.Jobs {
+		job.Sanitize()
+	}
+
+	return results, nil
+}
+
+func (s *PostgresWebStore) SearchAllJobs(ctx context.Context, jobTypes []string,
+	page *sysdb.RecordPage) (*JobSearchResult, error) {
+	results, err := s.Store.SearchAllJobs(ctx, jobTypes, page)
 
 	if err != nil {
 		return nil, fmt.Errorf("list jobs: %w", err)

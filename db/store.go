@@ -31,8 +31,8 @@ type (
 		UpdateJobStatus(ctx context.Context, jobID string, status jobs.JobStatus) error
 		JobCompleted(ctx context.Context, jobID string) error
 		JobError(ctx context.Context, jobID string) error
-		CountJobs(ctx context.Context, userID string, types []jobs.JobType, maxAgeDays int) (int, error)
-		ListJobs(ctx context.Context, userID string, types []jobs.JobType, maxAgeDays int, page *sysdb.RecordPage) (*JobSearchResult, error)
+		//CountJobs(ctx context.Context, userID string, types []jobs.JobType, maxAgeDays int) (int, error)
+		SearchJobs(ctx context.Context, userID string, types []jobs.JobType, maxAgeDays int, page *sysdb.RecordPage) (*JobSearchResult, error)
 	}
 )
 
@@ -45,6 +45,13 @@ const (
 		JOIN job_types jt ON j.type_id = jt.id
 		WHERE 
 			j.user_id = @user_id::uuid AND 
+			(@types::text[] IS NULL OR jt.name = ANY(@types::text[]))`
+
+	CountAllJobsSql = `SELECT 
+			COUNT(j.id) 
+		FROM jobs j
+		JOIN job_types jt ON j.type_id = jt.id
+		WHERE 
 			(@types::text[] IS NULL OR jt.name = ANY(@types::text[]))`
 
 	// If job already exists, update its status.
@@ -82,7 +89,7 @@ const (
 		FROM jobs JOIN job_types ON jobs.type_id = job_types.id 
 		WHERE jobs.id = @id::uuid`
 
-	ListJobsSql = `SELECT 
+	SearchJobsSql = `SELECT 
 			j.id, 
 			j.user_id, 
 			j.email, 
@@ -103,6 +110,30 @@ const (
 		ORDER BY
 			-- order by creation date and status e.g. submitted, dispatched, running, completed, failed
 			j.created_at DESC,
+			js.id DESC
+		LIMIT @limit OFFSET @offset`
+
+	SearchAllJobsSql = `SELECT 
+			j.id, 
+			j.user_id, 
+			j.email, 
+			j.name,
+			jt.name as type, 
+			js.name as status,
+			j.bucket,
+			j.created_at,
+			j.updated_at
+		FROM jobs j
+		JOIN job_statuses js ON j.status_id = js.id
+		JOIN job_types jt ON j.type_id = jt.id
+		WHERE 
+			(@types::text[] IS NULL OR jt.name = ANY(@types::text[])) AND
+			-- no older than 30 days
+			(@max_age_days < 0 OR j.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))
+		ORDER BY
+			-- order by creation date and status e.g. submitted, dispatched, running, completed, failed
+			j.created_at DESC,
+			j.user_id DESC,
 			js.id DESC
 		LIMIT @limit OFFSET @offset`
 
@@ -306,7 +337,7 @@ func (s *PostgresStore) CountJobs(ctx context.Context,
 // List all jobs for a given user.
 // Page size will be clamped to the range [1, PageSize].
 // Page numbers start at 1.
-func (s *PostgresStore) ListJobs(ctx context.Context,
+func (s *PostgresStore) SearchJobs(ctx context.Context,
 	userID string,
 	jobTypes []string,
 	page *sysdb.RecordPage) (*JobSearchResult, error) {
@@ -315,21 +346,20 @@ func (s *PostgresStore) ListJobs(ctx context.Context,
 		page = sysdb.DefaultRecordPage
 	}
 
-	// first count records
-	var count int
-
 	params := pgx.NamedArgs{
 		"user_id":      userID,
 		"max_age_days": s.MaxAgeDays,
 	}
 
-	if err := s.Pool.QueryRow(ctx, CountJobsSql, params).Scan(&count); err != nil {
+	stats, err := s.countJobs(ctx,
+		CountJobsSql,
+		params,
+		page,
+	)
+
+	if err != nil {
 		return nil, fmt.Errorf("count jobs: %w", err)
 	}
-
-	//pages := (count + pageSize - 1) / pageSize
-
-	stats := sysdb.NewRecordStats(count, page.PageSize)
 
 	params = pgx.NamedArgs{
 		"user_id":      userID,
@@ -338,13 +368,73 @@ func (s *PostgresStore) ListJobs(ctx context.Context,
 		"offset":       (page.Page - 1) * page.PageSize,
 	}
 
+	return s.searchJobs(ctx, SearchJobsSql, params, jobTypes, stats)
+}
+
+func (s *PostgresStore) SearchAllJobs(ctx context.Context,
+	jobTypes []string,
+	page *sysdb.RecordPage) (*JobSearchResult, error) {
+
+	if page == nil {
+		page = sysdb.DefaultRecordPage
+	}
+
+	// first count records
+
+	params := pgx.NamedArgs{
+		"max_age_days": s.MaxAgeDays,
+	}
+
+	stats, err := s.countJobs(ctx,
+		CountAllJobsSql,
+		params,
+		page,
+	)
+
+	if err != nil {
+		return nil, fmt.Errorf("count jobs: %w", err)
+	}
+
+	params = pgx.NamedArgs{
+		"max_age_days": s.MaxAgeDays,
+		"limit":        page.PageSize,
+		"offset":       (page.Page - 1) * page.PageSize,
+	}
+
+	return s.searchJobs(ctx, SearchAllJobsSql, params, jobTypes, stats)
+}
+
+func (s *PostgresStore) countJobs(ctx context.Context,
+	sql string,
+	params pgx.NamedArgs,
+	page *sysdb.RecordPage) (*sysdb.RecordStats, error) {
+	var count int
+	if err := s.Pool.QueryRow(ctx, sql, params).Scan(&count); err != nil {
+		return nil, fmt.Errorf("count jobs: %w", err)
+	}
+
+	//pages := (count + pageSize - 1) / pageSize
+
+	stats := sysdb.NewRecordStats(count, page.PageSize)
+
+	return stats, nil
+
+}
+
+func (s *PostgresStore) searchJobs(ctx context.Context,
+	sql string,
+	params pgx.NamedArgs,
+	jobTypes []string,
+	stats *sysdb.RecordStats) (*JobSearchResult, error) {
+
 	if len(jobTypes) > 0 {
 		params["types"] = jobTypes
 	}
 
 	rows, err := s.Pool.Query(ctx,
-		ListJobsSql,
-		params)
+		sql,
+		params,
+	)
 
 	if err != nil {
 		return nil, fmt.Errorf("list jobs: %w", err)
@@ -383,7 +473,6 @@ func (s *PostgresStore) ListJobs(ctx context.Context,
 	// get all files for all jobs and allocate to each job
 
 	if err := s.addJobFilesToJobs(ctx, jobList); err != nil {
-		log.Debug().Msgf("error adding job files to jobs: %v", err)
 		return nil, fmt.Errorf("add job files to jobs: %w", err)
 	}
 

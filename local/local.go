@@ -12,6 +12,7 @@ import (
 	"github.com/antonybholmes/go-sys/log"
 
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
+	"github.com/antonybholmes/go-web"
 
 	dbjobs "github.com/antonybholmes/go-jobs/db"
 	awsweb "github.com/antonybholmes/go-web/aws"
@@ -198,10 +199,12 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	// Send email to notify the user that the job has been dispatched
 	mailItem = jobs.NewJobMailItem(completedJob)
 
-	mailItem.Link = jobs.DownloadLink{
-		URL:       presignedURL.URL,
-		Filename:  zipFilename,
-		ExpiresAt: presignedURL.ExpiresAt, //.Format("Jan 2, 2006 3:04:05 PM"),
+	mailItem.Links = map[string]web.SignedURL{
+		"zip": {
+			URL:       presignedURL.URL,
+			Filename:  zipFilename,
+			ExpiresAt: presignedURL.ExpiresAt, //.Format("Jan 2, 2006 3:04:05 PM"),
+		},
 	}
 
 	if err := p.EmailQueue.SendMail(ctx, mailItem); err != nil {
