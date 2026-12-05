@@ -70,7 +70,7 @@ func (s *S3JobStore) UploadJobFile(ctx context.Context, file *jobs.JobFile) erro
 		return fmt.Errorf("file content is empty")
 	}
 
-	if err := s.s3Store.Upload(ctx, file.Content, file.ObjectKey); err != nil {
+	if err := s.s3Store.Upload(ctx, file.ObjectKey, file.Content); err != nil {
 		return fmt.Errorf("upload file %s to S3: %w", file.ObjectKey, err)
 	}
 
