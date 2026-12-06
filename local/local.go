@@ -108,7 +108,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 		log.Debug().Msgf("file %v %v", jobFile.ID, jobFile.ObjectKey)
 		localPath := filepath.Join(localDir, filepath.Base(jobFile.ObjectKey))
 
-		_, err = p.s3JobStore.DownloadJobFileLocal(ctx, jobFile, localPath)
+		_, err = p.s3JobStore.DownloadFile(ctx, jobFile, localPath)
 
 		if err != nil {
 			log.Error().Str("jobId", job.ID).Err(err).Msg("Failed to download job file")

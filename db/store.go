@@ -22,8 +22,8 @@ type (
 	}
 
 	JobSearchResult struct {
-		Jobs  []*jobs.Job        `json:"jobs"`
 		Stats *sysdb.RecordStats `json:"stats"`
+		Jobs  []*jobs.Job        `json:"jobs"`
 	}
 
 	JobStore interface {
