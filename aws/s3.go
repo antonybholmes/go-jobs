@@ -133,5 +133,5 @@ func MakeS3JobFileRandOutputKey(job *jobs.Job, filename string) string {
 
 // The base key for a user's job in S3 storage. We store all files related to the job under this key.
 func MakeS3JobKey(job *jobs.Job) string {
-	return path.Join("users", job.User.ID, "jobs", string(job.Type), job.ID)
+	return path.Join("jobs", "users", job.User.ID, "jobs", string(job.Type), job.ID)
 }
