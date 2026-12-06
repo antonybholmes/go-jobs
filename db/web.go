@@ -40,7 +40,7 @@ func (s *PostgresWebStore) JobFileOneHourPresignedUrl(ctx context.Context,
 		return nil, fmt.Errorf("generate presigned URL: %w", err)
 	}
 
-	signedURL, err := s.CloudFrontJobStore.JobFileOneHourPresignedUrl(file)
+	signedURL, err := s.CloudFrontJobStore.OneHourPresignedUrl(file)
 	if err != nil {
 		return nil, fmt.Errorf("generate presigned URL: %w", err)
 	}

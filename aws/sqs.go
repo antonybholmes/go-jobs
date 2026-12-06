@@ -19,7 +19,7 @@ type (
 	}
 
 	SQSJobQueue struct {
-		Sender *awsweb.SQSSender
+		Store *awsweb.SQSStore
 	}
 )
 
@@ -52,9 +52,9 @@ func (c *SQSJobConsumer) Consume(ctx context.Context,
 }
 
 func NewSQSJobQueue(client *sqs.Client, queueUrl string) *SQSJobQueue {
-	sender := awsweb.NewSQSSender(client, queueUrl)
+	store := awsweb.NewSQSStore(client, queueUrl)
 
-	return &SQSJobQueue{Sender: sender}
+	return &SQSJobQueue{Store: store}
 }
 
 // Sends a job message to the SQS queue.
@@ -71,7 +71,7 @@ func (queue *SQSJobQueue) SendJob(ctx context.Context, job *jobs.Job) error {
 		return err
 	}
 
-	err = queue.Sender.Send(ctx, body)
+	err = queue.Store.Send(ctx, body)
 
 	return err
 }
