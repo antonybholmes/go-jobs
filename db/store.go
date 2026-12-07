@@ -176,7 +176,7 @@ const (
 		FROM jobs.files AS f
 		JOIN jobs j ON f.job_id = j.id
 		JOIN s3.objects o ON f.object_id = o.id
-		JOIN file_roles AS fr ON f.file_role_id = fr.id
+		JOIN jobs.file_roles AS fr ON f.file_role_id = fr.id
 		WHERE 
 			f.id = @id::uuid AND 
 			j.user_id = @user_id::uuid`
