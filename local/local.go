@@ -13,6 +13,7 @@ import (
 	"github.com/antonybholmes/go-sys/log"
 
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
+	awsusers "github.com/antonybholmes/go-users/aws"
 	"github.com/antonybholmes/go-web"
 
 	dbjobs "github.com/antonybholmes/go-jobs/db"
@@ -31,7 +32,7 @@ type (
 	}
 
 	LocalFileJobProcessor struct {
-		s3Store         *awsweb.S3Store
+		s3ObjectStore   *awsusers.S3ObjectStore
 		s3JobStore      *awsjobs.S3JobStore
 		cloudFrontStore *awsweb.CloudFrontStore
 		dbStore         *dbjobs.PostgresWorkerStore
@@ -42,7 +43,7 @@ type (
 )
 
 // Orchestrates getting files from s3, processing them locally, and uploading results back to s3
-func NewLocalFileJobProcessor(s3Store *awsweb.S3Store,
+func NewLocalFileJobProcessor(s3ObjectStore *awsusers.S3ObjectStore,
 	s3JobStore *awsjobs.S3JobStore,
 	dbStore *dbjobs.PostgresWorkerStore,
 	cloudFrontStore *awsweb.CloudFrontStore,
@@ -52,7 +53,7 @@ func NewLocalFileJobProcessor(s3Store *awsweb.S3Store,
 
 ) *LocalFileJobProcessor {
 	return &LocalFileJobProcessor{
-		s3Store:         s3Store,
+		s3ObjectStore:   s3ObjectStore,
 		s3JobStore:      s3JobStore,
 		cloudFrontStore: cloudFrontStore,
 		dbStore:         dbStore,
@@ -109,8 +110,8 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	localPaths := make([]string, len(jobInputFiles))
 
 	for i, jobFile := range jobInputFiles {
-		log.Debug().Msgf("file %v %v", jobFile.ID, jobFile.ObjectKey)
-		localPath := filepath.Join(localDir, filepath.Base(jobFile.ObjectKey))
+		log.Debug().Msgf("file %v %v", jobFile.ID, jobFile.Object.Key)
+		localPath := filepath.Join(localDir, filepath.Base(jobFile.Object.Key))
 
 		_, err = p.s3JobStore.DownloadFile(ctx, jobFile, localPath)
 
@@ -158,18 +159,16 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	zipKey := path.Join(p.prefix, awsjobs.MakeS3OutputKey(job, zipFilename))
 
 	// Upload the output files as a zip archive to S3
-	fileSizeBytes, err := p.s3Store.ZipAndUpload(ctx, zipKey, outputPaths)
+	fileSizeBytes, err := p.s3ObjectStore.S3Store.ZipAndUpload(ctx, zipKey, outputPaths)
 
 	if err != nil {
 		log.Error().Str("jobId", job.ID).Err(err).Msg("Failed to upload zip to S3")
 		return err
 	}
 
-	outputFile := jobs.NewJobFile(jobs.FileRoleOutput,
-		zipKey,
-		zipFilename,
-		fileSizeBytes,
-		nil)
+	outputObject := p.s3ObjectStore.NewS3Object(zipKey, zipFilename, job.User, fileSizeBytes, nil)
+
+	outputFile := jobs.NewJobFile(jobs.FileRoleOutput, outputObject)
 
 	//
 	// Make a new job with the output files and mark it as completed and
@@ -264,7 +263,7 @@ func MakeLocalFilePath(tmpDir string, job *jobs.Job, jobFile *jobs.JobFile) (str
 		return "", err
 	}
 
-	path := filepath.Join(dir, filepath.Base(jobFile.ObjectKey))
+	path := filepath.Join(dir, filepath.Base(jobFile.Object.Key))
 
 	return path, nil
 }

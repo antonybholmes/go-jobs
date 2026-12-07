@@ -2,12 +2,10 @@ package jobs
 
 import (
 	"context"
-	"io"
-	"path"
 	"time"
 	"uuid"
 
-	sysfiles "github.com/antonybholmes/go-sys/files"
+	sysdb "github.com/antonybholmes/go-sys/db"
 	"github.com/antonybholmes/go-users"
 	"github.com/antonybholmes/go-users/aws"
 )
@@ -19,8 +17,9 @@ type (
 	JobQueueItemType string
 
 	JobFile struct {
-		Role FileRole `json:"role,omitempty"`
-		aws.S3Object
+		sysdb.UUIDEntity
+		Role   FileRole      `json:"role"`
+		Object *aws.S3Object `json:"object"`
 	}
 
 	// Job represents a unit of work to be processed.
@@ -51,9 +50,9 @@ type (
 		CreateJob(ctx context.Context, job Job) error
 	}
 
-	ObjectStore interface {
-		Upload(ctx context.Context, job *Job) error
-	}
+	// ObjectStore interface {
+	// 	Upload(ctx context.Context, job *Job) error
+	// }
 
 	Payload struct {
 		DataType string `json:"dataType"`
@@ -87,40 +86,26 @@ var (
 
 // Sanitize removes sensitive information from the job file, making it safe for public exposure.
 func (f *JobFile) Sanitize() *JobFile {
-	f.ObjectKey = ""
+	f.Object.Key = ""
 	return f
 }
 
-func NewJobFile(fileType FileRole, key, filename string, size int64, content io.ReadSeeker) *JobFile {
+func NewJobFile(fileType FileRole, object *aws.S3Object) *JobFile {
 	id := uuid.NewV7()
 
-	contentType := sysfiles.DetectContentType(key)
+	return NewJobFileFromRecord(id.String(), fileType, object)
+}
+
+// NewJobFileFromRecord creates a new JobFile instance from the given record details.
+func NewJobFileFromRecord(id string, fileType FileRole, object *aws.S3Object) *JobFile {
 
 	file := JobFile{
-		ID:          id.String(),
-		Role:        fileType,
-		ObjectKey:   key,
-		Filename:    path.Base(filename),
-		ContentType: contentType,
-		Size:        size,
-		CreatedAt:   time.Now().UTC(),
-		UpdatedAt:   time.Now().UTC(),
-		Content:     content,
+		ID:     id,
+		Role:   fileType,
+		Object: object,
 	}
 
 	return &file
-}
-
-func (f *JobFile) ToS3Object() *aws.S3Object {
-	return &aws.S3Object{
-		ID:          f.ID,
-		ObjectKey:   f.ObjectKey,
-		Filename:    f.Filename,
-		ContentType: f.ContentType,
-		Size:        f.Size,
-		CreatedAt:   f.CreatedAt,
-		UpdatedAt:   f.UpdatedAt,
-	}
 }
 
 func NewJob(name string, user *users.User, jobType JobType, bucket string) *Job {

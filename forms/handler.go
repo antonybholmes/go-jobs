@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/antonybholmes/go-jobs"
+	"github.com/antonybholmes/go-jobs/aws"
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
 	"github.com/antonybholmes/go-sys/log"
 	"github.com/antonybholmes/go-users/middleware"
@@ -18,7 +19,7 @@ type (
 	// uploading files to the object store, and sending jobs to the job queue.
 	SubmitHandler struct {
 		jobQueue    jobs.JobQueue
-		objectStore jobs.ObjectStore
+		objectStore *aws.S3JobStore
 		form        *webforms.FormParser
 		jobType     jobs.JobType
 		bucket      string
@@ -27,7 +28,7 @@ type (
 
 func NewSubmitJobHandler(jobType jobs.JobType,
 	jobQueue jobs.JobQueue,
-	objectStore jobs.ObjectStore,
+	objectStore *aws.S3JobStore,
 	bucket string,
 	maxBody int64) *SubmitHandler {
 	return &SubmitHandler{
@@ -96,12 +97,11 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 
 	for _, formFile := range formFiles {
 		key := awsjobs.MakeS3InputKey(job, formFile.Filename)
+		object := h.objectStore.S3ObjectStore.NewS3Object(key, formFile.Filename, jobUser, formFile.Size, nil)
 
-		jobFile := jobs.NewJobFile(jobs.FileRoleInput,
-			key,
-			formFile.Filename,
-			formFile.Size,
-			formFile.Content,
+		jobFile := jobs.NewJobFile(
+			jobs.FileRoleInput,
+			object,
 		)
 
 		// add file to job

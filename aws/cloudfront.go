@@ -21,5 +21,5 @@ func NewCloudFrontJobStore(cloudfrontStore *awssys.CloudFrontStore) *CloudFrontJ
 
 // Generate a presigned url for a job file valid for 1 hour
 func (s *CloudFrontJobStore) OneHourPresignedUrl(file *jobs.JobFile) (*web.SignedURL, error) {
-	return s.cloudfrontStore.OneHourPresignedURL(file.ObjectKey)
+	return s.cloudfrontStore.OneHourPresignedURL(file.Object.Key)
 }

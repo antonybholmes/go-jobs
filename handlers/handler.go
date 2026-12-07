@@ -65,7 +65,7 @@ func (c *SubmitJobConsumer) ConsumeJobs(ctx context.Context) error {
 
 		// we must add keys to each job file
 		for _, file := range job.Files {
-			file.ObjectKey = awsjobs.MakeS3JobFileInputKey(job, file)
+			file.Object.Key = awsjobs.MakeS3JobFileInputKey(job, file)
 		}
 
 		if err := c.dbStore.InsertJob(ctx, job); err != nil {

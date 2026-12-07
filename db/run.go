@@ -138,7 +138,7 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 
 	for _, job := range jobList {
 		log.Debug().Msgf("dispatching %v", job.ID)
-		log.Debug().Msgf("job details: %v %v", job.Files[0].ID, job.Files[0].ObjectKey)
+		log.Debug().Msgf("job details: %v %v", job.Files[0].ID, job.Files[0].Object.Key)
 
 		workerQueue, ok := s.WorkerQueues[job.Type]
 		if !ok {

@@ -11,6 +11,7 @@ import (
 	basemath "github.com/antonybholmes/go-sys/math"
 	"github.com/antonybholmes/go-users"
 
+	"github.com/antonybholmes/go-users/aws"
 	s3db "github.com/antonybholmes/go-users/db/s3"
 	"github.com/jackc/pgx/v5"
 )
@@ -147,9 +148,10 @@ const (
 		LIMIT @limit OFFSET @offset`
 
 	ListJobFilesSql = `SELECT
-			f.id,	
+			f.id as file_id,
 			f.job_id,
 			fr.name as role,
+			o.id as object_id,
 			o.object_key,
 			o.filename,
 			o.content_type,
@@ -164,9 +166,10 @@ const (
 
 	// Must be a valid job file ID and belong to the specified user.
 	JobFileSql = `SELECT
-			f.id,	
+			f.id as file_id,
 			f.job_id,
 			fr.name as role,
+			o.id as object_id,
 			o.object_key,
 			o.filename,
 			o.content_type,
@@ -518,21 +521,26 @@ func (s *PostgresStore) addJobFilesToJobs(ctx context.Context, jobList []*jobs.J
 	defer fileRows.Close()
 
 	for fileRows.Next() {
+		var fileID string
 		var jobID string
-		var file jobs.JobFile
-		if err := fileRows.Scan(&file.ID,
+		var role jobs.FileRole
+		var object aws.S3Object
+		if err := fileRows.Scan(&fileID,
 			&jobID,
-			&file.Role,
-			&file.ObjectKey,
-			&file.Filename,
-			&file.ContentType,
-			&file.Size,
-			&file.CreatedAt,
-			&file.UpdatedAt); err != nil {
+			&role,
+			&object.ID,
+			&object.Key,
+			&object.Name,
+			&object.ContentType,
+			&object.Size,
+			&object.CreatedAt,
+			&object.UpdatedAt); err != nil {
 			return fmt.Errorf("scan job file: %w", err)
 		}
 
-		jobMap[jobID].Files = append(jobMap[jobID].Files, &file)
+		file := jobs.NewJobFileFromRecord(fileID, role, &object)
+
+		jobMap[jobID].Files = append(jobMap[jobID].Files, file)
 	}
 
 	if err := fileRows.Err(); err != nil {
@@ -558,22 +566,27 @@ func (s *PostgresStore) FindJobFileById(ctx context.Context,
 		JobFileSql,
 		params)
 
-	var file jobs.JobFile
-	var jobIDScan string
-	if err := row.Scan(&file.ID,
-		&jobIDScan,
-		&file.Role,
-		&file.ObjectKey,
-		&file.Filename,
-		&file.ContentType,
-		&file.Size,
-		&file.CreatedAt,
-		&file.UpdatedAt); err != nil {
+	var fileID string
+	var jobID string
+	var role jobs.FileRole
+	var object aws.S3Object
+	if err := row.Scan(&fileID,
+		&jobID,
+		&role,
+		&object.ID,
+		&object.Key,
+		&object.Name,
+		&object.ContentType,
+		&object.Size,
+		&object.CreatedAt,
+		&object.UpdatedAt); err != nil {
 
 		return nil, fmt.Errorf("find job file by id: %w", err)
 	}
 
-	return &file, nil
+	file := jobs.NewJobFileFromRecord(fileID, role, &object)
+
+	return file, nil
 }
 
 func InsertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job) error {
@@ -598,7 +611,7 @@ func InsertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job) error {
 			fileRoleID = FileRoleOutputID
 		}
 
-		err := s3db.InsertObjectTx(ctx, tx, bucket, file.ToS3Object())
+		err := s3db.InsertObjectTx(ctx, tx, bucket, file.Object)
 
 		if err != nil {
 			return fmt.Errorf("insert object: %w", err)
@@ -610,7 +623,7 @@ func InsertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job) error {
 			pgx.NamedArgs{
 				"job_id":       job.ID,
 				"file_role_id": fileRoleID,
-				"object_id":    file.ID,
+				"object_id":    file.Object.ID,
 			})
 
 		if err != nil {
