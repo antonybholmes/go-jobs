@@ -19,10 +19,10 @@ type (
 	}
 )
 
-func NewS3JobStore(s3Store *awsweb.S3Store) *S3JobStore {
+func NewS3JobStore(s3Store *awsweb.S3Store, prefix string) *S3JobStore {
 	return &S3JobStore{
 		s3Store: s3Store,
-		prefix:  "jobs",
+		prefix:  prefix,
 	}
 }
 
