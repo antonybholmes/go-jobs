@@ -8,6 +8,7 @@ import (
 	"github.com/antonybholmes/go-jobs"
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
 	"github.com/antonybholmes/go-sys/log"
+	"github.com/antonybholmes/go-users/aws"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -107,11 +108,12 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 	defer rows.Close()
 
 	for rows.Next() {
-		var jobUser jobs.JobUser
+		var jobUser aws.ObjectUser
 		var job jobs.Job
 		if err := rows.Scan(&job.ID,
 			&jobUser.ID,
 			&jobUser.Email,
+			&jobUser.Name,
 			&job.Name,
 			&job.Type,
 			&job.Status,

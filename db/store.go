@@ -9,6 +9,7 @@ import (
 	sysdb "github.com/antonybholmes/go-sys/db"
 	"github.com/antonybholmes/go-sys/log"
 	basemath "github.com/antonybholmes/go-sys/math"
+	"github.com/antonybholmes/go-users/aws"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -446,7 +447,7 @@ func (s *PostgresStore) searchJobs(ctx context.Context,
 	//log.Debug().Msgf("listing jobs for user %s, page %v, query %s", userID, params, ListJobsSql)
 
 	for rows.Next() {
-		var jobUser jobs.JobUser
+		var jobUser aws.ObjectUser
 		var job jobs.Job
 
 		if err := rows.Scan(&job.ID,
@@ -516,7 +517,7 @@ func (s *PostgresStore) addJobFilesToJobs(ctx context.Context, jobList []*jobs.J
 			&file.ObjectKey,
 			&file.Filename,
 			&file.ContentType,
-			&file.SizeBytes,
+			&file.Size,
 			&file.CreatedAt,
 			&file.UpdatedAt); err != nil {
 			return fmt.Errorf("scan job file: %w", err)
@@ -556,7 +557,7 @@ func (s *PostgresStore) FindJobFileById(ctx context.Context,
 		&file.ObjectKey,
 		&file.Filename,
 		&file.ContentType,
-		&file.SizeBytes,
+		&file.Size,
 		&file.CreatedAt,
 		&file.UpdatedAt); err != nil {
 
@@ -593,7 +594,7 @@ func InsertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job) error {
 				"object_key":   file.ObjectKey,
 				"filename":     file.Filename,
 				"content_type": file.ContentType,
-				"size_bytes":   file.SizeBytes,
+				"size_bytes":   file.Size,
 			})
 
 		if err != nil {

@@ -4,8 +4,9 @@ import (
 	"errors"
 
 	"github.com/antonybholmes/go-jobs"
-	"github.com/antonybholmes/go-jobs/aws"
+	awsjobs "github.com/antonybholmes/go-jobs/aws"
 	"github.com/antonybholmes/go-sys/log"
+	awsusers "github.com/antonybholmes/go-users/aws"
 	"github.com/antonybholmes/go-users/middleware"
 	"github.com/antonybholmes/go-web"
 	webforms "github.com/antonybholmes/go-web/forms"
@@ -89,7 +90,7 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 	// 	UpdatedAt: time.Now().UTC(),
 	// }
 
-	jobUser := jobs.JobUser{
+	jobUser := awsusers.ObjectUser{
 		ID:    userID,
 		Email: user.Email,
 	}
@@ -99,7 +100,7 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 	//files := make([]*jobs.JobFile, 0, 10)
 
 	for _, formFile := range formFiles {
-		key := aws.MakeS3InputKey(job, formFile.Filename)
+		key := awsjobs.MakeS3InputKey(job, formFile.Filename)
 
 		jobFile := jobs.NewJobFile(jobs.FileRoleInput,
 			key,

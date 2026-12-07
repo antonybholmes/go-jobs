@@ -3,10 +3,12 @@ package jobs
 import (
 	"context"
 	"io"
+	"path"
 	"time"
 	"uuid"
 
 	sysfiles "github.com/antonybholmes/go-sys/files"
+	"github.com/antonybholmes/go-users/aws"
 )
 
 type (
@@ -15,36 +17,19 @@ type (
 	FileRole         string
 	JobQueueItemType string
 
-	JobUser struct {
-		// Unique identifier for the user.
-		ID string `json:"id"`
-		// Email address of the user.
-		Email string `json:"email"`
-		// Name of the user. If not provided, email will be used as the display name.
-		Name string `json:"name,omitempty"`
-	}
-
 	JobFile struct {
-		CreatedAt time.Time     `json:"createdAt"`
-		UpdatedAt time.Time     `json:"updatedAt"`
-		Content   io.ReadSeeker `json:"-"`
-		ID        string        `json:"id"`
-		Role      FileRole      `json:"role,omitempty"`
-		// Keys are stripped from public job representations.
-		ObjectKey   string `json:"objectKey,omitempty"`
-		Filename    string `json:"filename"`
-		ContentType string `json:"contentType"`
-		SizeBytes   int64  `json:"bytes"`
+		aws.S3File
+		Role FileRole `json:"role,omitempty"`
 	}
 
 	// Job represents a unit of work to be processed.
 	Job struct {
-		User        *JobUser `json:"user"`
-		ID          string   `json:"id"`
-		Name        string   `json:"name,omitempty"`
-		Type        JobType  `json:"type,omitempty"`
-		Description string   `json:"description,omitempty"`
-		Message     string   `json:"message,omitempty"`
+		User        *aws.ObjectUser `json:"user"`
+		ID          string          `json:"id"`
+		Name        string          `json:"name,omitempty"`
+		Type        JobType         `json:"type,omitempty"`
+		Description string          `json:"description,omitempty"`
+		Message     string          `json:"message,omitempty"`
 
 		// The S3 bucket where job files are stored.
 		// This is not exposed in the JSON representation since users
@@ -114,9 +99,9 @@ func NewJobFile(fileType FileRole, key, filename string, size int64, content io.
 		ID:          id.String(),
 		Role:        fileType,
 		ObjectKey:   key,
-		Filename:    filename,
+		Filename:    path.Base(filename),
 		ContentType: contentType,
-		SizeBytes:   size,
+		Size:        size,
 		CreatedAt:   time.Now().UTC(),
 		UpdatedAt:   time.Now().UTC(),
 		Content:     content,
@@ -125,7 +110,7 @@ func NewJobFile(fileType FileRole, key, filename string, size int64, content io.
 	return &file
 }
 
-func NewJob(name string, user *JobUser, jobType JobType, bucket string) *Job {
+func NewJob(name string, user *aws.ObjectUser, jobType JobType, bucket string) *Job {
 	id := uuid.NewV7()
 
 	return &Job{
