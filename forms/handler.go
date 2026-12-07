@@ -6,8 +6,8 @@ import (
 	"github.com/antonybholmes/go-jobs"
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
 	"github.com/antonybholmes/go-sys/log"
-	awsusers "github.com/antonybholmes/go-users/aws"
 	"github.com/antonybholmes/go-users/middleware"
+	"github.com/antonybholmes/go-users/token"
 	"github.com/antonybholmes/go-web"
 	webforms "github.com/antonybholmes/go-web/forms"
 	"github.com/gin-gonic/gin"
@@ -40,7 +40,7 @@ func NewSubmitJobHandler(jobType jobs.JobType,
 }
 
 func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
-	user, err := middleware.GetJwtUser(c)
+	jwtUser, err := middleware.GetJwtUser(c)
 
 	if err != nil {
 		c.Error(err)
@@ -76,8 +76,6 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 
 	//id := uuid.NewV7()
 
-	userID := user.Subject
-
 	// job := jobs.Job{
 	// 	ID:   id.String(),
 	// 	Type: h.jobType,
@@ -90,12 +88,9 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 	// 	UpdatedAt: time.Now().UTC(),
 	// }
 
-	jobUser := awsusers.ObjectUser{
-		ID:    userID,
-		Email: user.Email,
-	}
+	jobUser := token.BasicUserFromJwtUser(jwtUser)
 
-	job := jobs.NewJob(name, &jobUser, h.jobType, h.bucket)
+	job := jobs.NewJob(name, jobUser, h.jobType, h.bucket)
 
 	//files := make([]*jobs.JobFile, 0, 10)
 
@@ -121,7 +116,6 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 		// The upload failed, so remove any partially uploaded objects.
 		cleanup()
 		return nil, errors.New("file upload failed")
-
 	}
 
 	log.Debug().Msgf("sending job of type %s", job.Type)
@@ -151,6 +145,7 @@ func (h *SubmitHandler) SubmitJobHandler(c *gin.Context) {
 	if err != nil {
 		c.Error(err)
 		c.Abort()
+		return
 	}
 
 	// Sanitize the job before sending it in the response to strip

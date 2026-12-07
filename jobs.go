@@ -8,6 +8,7 @@ import (
 	"uuid"
 
 	sysfiles "github.com/antonybholmes/go-sys/files"
+	"github.com/antonybholmes/go-users"
 	"github.com/antonybholmes/go-users/aws"
 )
 
@@ -18,18 +19,18 @@ type (
 	JobQueueItemType string
 
 	JobFile struct {
-		aws.S3File
 		Role FileRole `json:"role,omitempty"`
+		aws.S3Object
 	}
 
 	// Job represents a unit of work to be processed.
 	Job struct {
-		User        *aws.ObjectUser `json:"user"`
-		ID          string          `json:"id"`
-		Name        string          `json:"name,omitempty"`
-		Type        JobType         `json:"type,omitempty"`
-		Description string          `json:"description,omitempty"`
-		Message     string          `json:"message,omitempty"`
+		User        *users.User `json:"user"`
+		ID          string      `json:"id"`
+		Name        string      `json:"name,omitempty"`
+		Type        JobType     `json:"type,omitempty"`
+		Description string      `json:"description,omitempty"`
+		Message     string      `json:"message,omitempty"`
 
 		// The S3 bucket where job files are stored.
 		// This is not exposed in the JSON representation since users
@@ -110,7 +111,19 @@ func NewJobFile(fileType FileRole, key, filename string, size int64, content io.
 	return &file
 }
 
-func NewJob(name string, user *aws.ObjectUser, jobType JobType, bucket string) *Job {
+func (f *JobFile) ToS3Object() *aws.S3Object {
+	return &aws.S3Object{
+		ID:          f.ID,
+		ObjectKey:   f.ObjectKey,
+		Filename:    f.Filename,
+		ContentType: f.ContentType,
+		Size:        f.Size,
+		CreatedAt:   f.CreatedAt,
+		UpdatedAt:   f.UpdatedAt,
+	}
+}
+
+func NewJob(name string, user *users.User, jobType JobType, bucket string) *Job {
 	id := uuid.NewV7()
 
 	return &Job{
@@ -192,6 +205,7 @@ func (j *Job) Copy() *Job {
 // Sanitize removes sensitive information from the job, making it safe for public exposure.
 // Operates in-place on the job and its files.
 func (j *Job) Sanitize() *Job {
+	j.User.Email = ""
 	j.Bucket = ""
 
 	for _, f := range j.Files {

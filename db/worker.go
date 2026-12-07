@@ -26,7 +26,7 @@ func NewPostgresWorkerStore(postgresStore *PostgresStore) *PostgresWorkerStore {
 // the identifier used to update the existing job record.
 func (s *PostgresWorkerStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) error {
 
-	tx, err := s.Store.Pool.Begin(ctx)
+	tx, err := s.Store.UserS3DB.Pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}

@@ -9,16 +9,17 @@ import (
 	sysdb "github.com/antonybholmes/go-sys/db"
 	"github.com/antonybholmes/go-sys/log"
 	basemath "github.com/antonybholmes/go-sys/math"
-	"github.com/antonybholmes/go-users/aws"
+	"github.com/antonybholmes/go-users"
+
+	s3db "github.com/antonybholmes/go-users/db/s3"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type (
 	TypeID int
 
 	PostgresStore struct {
-		Pool       *pgxpool.Pool
+		UserS3DB   *s3db.UserS3DBStore
 		MaxAgeDays int
 	}
 
@@ -42,67 +43,72 @@ const (
 
 	CountJobsSql = `SELECT 
 			COUNT(j.id) 
-		FROM jobs j
-		JOIN job_types jt ON j.type_id = jt.id
+		FROM jobs.jobs j
+		JOIN jobs.types jt ON j.type_id = jt.id
 		WHERE 
 			j.user_id = @user_id::uuid AND 
 			(@types::text[] IS NULL OR jt.name = ANY(@types::text[]))`
 
 	CountAllJobsSql = `SELECT 
 			COUNT(j.id) 
-		FROM jobs j
-		JOIN job_types jt ON j.type_id = jt.id
+		FROM jobs.jobs j
+		JOIN jobs.types jt ON j.type_id = jt.id
 		WHERE 
 			(@types::text[] IS NULL OR jt.name = ANY(@types::text[]))`
 
 	// If job already exists, update its status.
-	InsertJobSql = `INSERT INTO jobs
-		(id, user_id, email, name, type_id, status_id, bucket, created_at, updated_at)
+	InsertJobSql = `INSERT INTO jobs.jobs
+		(id, user_id, name, type_id, status_id, bucket, created_at, updated_at)
 		VALUES 
-		(@id::uuid, @user_id::uuid, @email, @name, @type_id, @status_id, @bucket, @created_at, @updated_at)
+		(@id::uuid, @user_id::uuid, @name, @type_id, @status_id, @bucket, @created_at, @updated_at)
 		ON CONFLICT (id) 
 		DO UPDATE SET
 			status_id = EXCLUDED.status_id,
 			updated_at = NOW()`
 
-	InsertOutboxJobSql = `INSERT INTO outbox
+	InsertOutboxJobSql = `INSERT INTO jobs.outbox
 		(job_id)
 		VALUES 
 		(@job_id::uuid)
 		ON CONFLICT (job_id) DO NOTHING`
 
-	UpdateJobStatusSql = `UPDATE jobs SET 
+	UpdateJobStatusSql = `UPDATE jobs.jobs SET 
 			status_id = @status_id, 
 			updated_at = NOW() 
 		WHERE id = @id::uuid`
 
 	// Inserting job files associated with a job. If they exist, do nothing
-	InsertJobFilesSql = `INSERT INTO files 
-		(id, job_id, file_role_id, object_key, filename, content_type, size_bytes)
+	// InsertJobFilesSql = `INSERT INTO jobs.files
+	// 	(id, job_id, file_role_id, object_key, filename, content_type, size_bytes)
+	// 	VALUES
+	// 	(@id::uuid, @job_id::uuid, @file_role_id, @object_key, @filename, @content_type, @size_bytes)
+	// 	ON CONFLICT (id) DO NOTHING`
+
+	InsertJobFileSql = `INSERT INTO jobs.files 
+		(job_id, file_role_id, object_id)
 		VALUES 
-		(@id::uuid, @job_id::uuid, @file_role_id, @object_key, @filename, @content_type, @size_bytes)
-		ON CONFLICT (id) DO NOTHING`
+		(@job_id::uuid, @file_role_id, @object_id)`
 
 	SelectJobUserInfoSql = `SELECT 
 		user_id, 
-		name as type, 
-		email 
-		FROM jobs JOIN job_types ON jobs.type_id = job_types.id 
+		name as type
+		FROM jobs.jobs JOIN jobs.types ON jobs.type_id = jobs.types.id 
 		WHERE jobs.id = @id::uuid`
 
 	SearchJobsSql = `SELECT 
 			j.id, 
 			j.user_id, 
-			j.email, 
+			u.email, 
 			j.name,
 			jt.name as type, 
 			js.name as status,
 			j.bucket,
 			j.created_at,
 			j.updated_at
-		FROM jobs j
-		JOIN job_statuses js ON j.status_id = js.id
-		JOIN job_types jt ON j.type_id = jt.id
+		FROM jobs.jobs j
+		JOIN users u ON j.user_id = u.id
+		JOIN jobs.statuses js ON j.status_id = js.id
+		JOIN jobs.types jt ON j.type_id = jt.id
 		WHERE 
 			j.user_id = @user_id::uuid AND 
 			(@types::text[] IS NULL OR jt.name = ANY(@types::text[])) AND
@@ -117,16 +123,18 @@ const (
 	SearchAllJobsSql = `SELECT 
 			j.id, 
 			j.user_id, 
-			j.email, 
+			u.email, 
 			j.name,
 			jt.name as type, 
 			js.name as status,
-			j.bucket,
+			b.name as bucket,
 			j.created_at,
 			j.updated_at
-		FROM jobs j
-		JOIN job_statuses js ON j.status_id = js.id
-		JOIN job_types jt ON j.type_id = jt.id
+		FROM jobs.jobs j
+		JOIN users u ON j.user_id = u.id
+		JOIN s3.buckets b ON j.bucket_id = b.id
+		JOIN jobs.statuses js ON j.status_id = js.id
+		JOIN jobs.types jt ON j.type_id = jt.id
 		WHERE 
 			(@types::text[] IS NULL OR jt.name = ANY(@types::text[])) AND
 			-- no older than 30 days
@@ -142,14 +150,15 @@ const (
 			f.id,	
 			f.job_id,
 			fr.name as role,
-			f.object_key,
-			f.filename,
-			f.content_type,
-			f.size_bytes,
-			f.created_at,
-			f.updated_at
-		FROM files AS f
-		JOIN file_roles AS fr ON f.file_role_id = fr.id
+			o.object_key,
+			o.filename,
+			o.content_type,
+			o.size_bytes,
+			o.created_at,
+			o.updated_at
+		FROM jobs.files AS f
+		JOIN s3.objects o ON f.object_id = o.id
+		JOIN jobs.file_roles AS fr ON f.file_role_id = fr.id
 		WHERE 
 			f.job_id = ANY(@ids::uuid[])`
 
@@ -158,15 +167,16 @@ const (
 			f.id,	
 			f.job_id,
 			fr.name as role,
-			f.object_key,
-			f.filename,
-			f.content_type,
-			f.size_bytes,
-			f.created_at,
-			f.updated_at
-		FROM files AS f
-		JOIN file_roles AS fr ON f.file_role_id = fr.id
+			o.object_key,
+			o.filename,
+			o.content_type,
+			o.size_bytes,
+			o.created_at,
+			o.updated_at
+		FROM jobs.files AS f
 		JOIN jobs j ON f.job_id = j.id
+		JOIN s3.objects o ON f.object_id = o.id
+		JOIN file_roles AS fr ON f.file_role_id = fr.id
 		WHERE 
 			f.id = @id::uuid AND 
 			j.user_id = @user_id::uuid`
@@ -212,9 +222,9 @@ func NewJobSearchResult(jobs []*jobs.Job, stats *sysdb.RecordStats) *JobSearchRe
 	}
 }
 
-func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
+func NewPostgresStore(db *s3db.UserS3DBStore) *PostgresStore {
 	return &PostgresStore{
-		Pool:       pool,
+		UserS3DB:   db,
 		MaxAgeDays: MaxAgeDays,
 	}
 }
@@ -228,7 +238,7 @@ func (s *PostgresStore) SetMaxAgeDays(maxAgeDays int) *PostgresStore {
 
 func (s *PostgresStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 
-	tx, err := s.Pool.Begin(ctx)
+	tx, err := s.UserS3DB.Pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin job transaction: %w", err)
 	}
@@ -324,7 +334,7 @@ func (s *PostgresStore) CountJobs(ctx context.Context,
 
 	var count int
 
-	if err := s.Pool.QueryRow(ctx, CountJobsSql, params).Scan(&count); err != nil {
+	if err := s.UserS3DB.Pool.QueryRow(ctx, CountJobsSql, params).Scan(&count); err != nil {
 		return nil, fmt.Errorf("count jobs: %w", err)
 	}
 
@@ -410,7 +420,7 @@ func (s *PostgresStore) countJobs(ctx context.Context,
 	params pgx.NamedArgs,
 	page *sysdb.RecordPage) (*sysdb.RecordStats, error) {
 	var count int
-	if err := s.Pool.QueryRow(ctx, sql, params).Scan(&count); err != nil {
+	if err := s.UserS3DB.Pool.QueryRow(ctx, sql, params).Scan(&count); err != nil {
 		return nil, fmt.Errorf("count jobs: %w", err)
 	}
 
@@ -432,7 +442,7 @@ func (s *PostgresStore) searchJobs(ctx context.Context,
 		params["types"] = jobTypes
 	}
 
-	rows, err := s.Pool.Query(ctx,
+	rows, err := s.UserS3DB.Pool.Query(ctx,
 		sql,
 		params,
 	)
@@ -447,7 +457,7 @@ func (s *PostgresStore) searchJobs(ctx context.Context,
 	//log.Debug().Msgf("listing jobs for user %s, page %v, query %s", userID, params, ListJobsSql)
 
 	for rows.Next() {
-		var jobUser aws.ObjectUser
+		var jobUser users.User
 		var job jobs.Job
 
 		if err := rows.Scan(&job.ID,
@@ -495,11 +505,10 @@ func (s *PostgresStore) addJobFilesToJobs(ctx context.Context, jobList []*jobs.J
 		jobMap[job.ID] = job
 	}
 
-	fileRows, err := s.Pool.Query(ctx,
+	fileRows, err := s.UserS3DB.Pool.Query(ctx,
 		ListJobFilesSql,
 		pgx.NamedArgs{
 			"ids": ids,
-			//"max_age_days": s.MaxAgeDays,
 		})
 
 	if err != nil {
@@ -545,7 +554,7 @@ func (s *PostgresStore) FindJobFileById(ctx context.Context,
 
 	log.Debug().Msgf("finding job file for user %s, file %s, query %s, params %v", userID, jobFileID, JobFileSql, params)
 
-	row := s.Pool.QueryRow(ctx,
+	row := s.UserS3DB.Pool.QueryRow(ctx,
 		JobFileSql,
 		params)
 
@@ -572,6 +581,11 @@ func InsertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job) error {
 		return nil
 	}
 
+	bucket, err := s3db.InsertBucketTx(ctx, tx, job.Bucket)
+	if err != nil {
+		return fmt.Errorf("insert bucket: %w", err)
+	}
+
 	for _, file := range job.Files {
 
 		log.Debug().Msgf("Inserting job file: %v", file)
@@ -584,17 +598,19 @@ func InsertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job) error {
 			fileRoleID = FileRoleOutputID
 		}
 
-		_, err := tx.Exec(ctx,
-			InsertJobFilesSql,
+		err := s3db.InsertObjectTx(ctx, tx, bucket, file.ToS3Object())
+
+		if err != nil {
+			return fmt.Errorf("insert object: %w", err)
+		}
+
+		// link s3 object to job file in the database
+		_, err = tx.Exec(ctx,
+			InsertJobFileSql,
 			pgx.NamedArgs{
-				"id":           file.ID,
 				"job_id":       job.ID,
 				"file_role_id": fileRoleID,
-				//"bucket":       file.Bucket,
-				"object_key":   file.ObjectKey,
-				"filename":     file.Filename,
-				"content_type": file.ContentType,
-				"size_bytes":   file.Size,
+				"object_id":    file.ID,
 			})
 
 		if err != nil {

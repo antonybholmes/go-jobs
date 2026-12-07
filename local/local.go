@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"time"
 
@@ -35,6 +36,7 @@ type (
 		cloudFrontStore *awsweb.CloudFrontStore
 		dbStore         *dbjobs.PostgresWorkerStore
 		EmailQueue      jobs.MailQueue
+		prefix          string
 		tmpDir          string
 	}
 )
@@ -45,6 +47,7 @@ func NewLocalFileJobProcessor(s3Store *awsweb.S3Store,
 	dbStore *dbjobs.PostgresWorkerStore,
 	cloudFrontStore *awsweb.CloudFrontStore,
 	emailQueue jobs.MailQueue,
+	prefix string,
 	tmpDir string,
 
 ) *LocalFileJobProcessor {
@@ -54,6 +57,7 @@ func NewLocalFileJobProcessor(s3Store *awsweb.S3Store,
 		cloudFrontStore: cloudFrontStore,
 		dbStore:         dbStore,
 		EmailQueue:      emailQueue,
+		prefix:          prefix,
 		tmpDir:          tmpDir,
 	}
 }
@@ -151,7 +155,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	// make zip file name from the word output and the date and time
 	zipFilename := fmt.Sprintf("%s_results_%s.zip", job.Type, time.Now().Format("20060102-150405"))
 
-	zipKey := awsjobs.MakeS3OutputKey(job, zipFilename)
+	zipKey := path.Join(p.prefix, awsjobs.MakeS3OutputKey(job, zipFilename))
 
 	// Upload the output files as a zip archive to S3
 	fileSizeBytes, err := p.s3Store.ZipAndUpload(ctx, zipKey, outputPaths)

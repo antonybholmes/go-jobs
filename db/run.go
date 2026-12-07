@@ -8,7 +8,7 @@ import (
 	"github.com/antonybholmes/go-jobs"
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
 	"github.com/antonybholmes/go-sys/log"
-	"github.com/antonybholmes/go-users/aws"
+	"github.com/antonybholmes/go-users"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -24,24 +24,26 @@ const (
 	ListOutboxJobsSql = `SELECT 
 			j.id, 
 			j.user_id, 
-			j.email,
-			j.name, 
+			u.email,
+			u.name as user_name,
+			j.name as job_name, 
 			jt.name as type, 
 			js.name as status,
 			j.bucket,
 			j.created_at,
 			j.updated_at
-		FROM jobs j
-		JOIN outbox o ON j.id = o.job_id
-		JOIN job_statuses js ON j.status_id = js.id
-		JOIN job_types jt ON j.type_id = jt.id
+		FROM jobs.jobs j
+		JOIN users u ON j.user_id = u.id
+		JOIN jobs.outbox o ON j.id = o.job_id
+		JOIN jobs.statuses js ON j.status_id = js.id
+		JOIN jobs.types jt ON j.type_id = jt.id
 		WHERE o.published_at IS NULL
 		ORDER BY o.created_at DESC
 		LIMIT @limit`
 
-	DeleteOutboxJobSql = `DELETE FROM outbox WHERE job_id = @job_id::uuid`
+	DeleteOutboxJobSql = `DELETE FROM jobs.outbox WHERE job_id = @job_id::uuid`
 
-	UpdateOutboxJobSql = `UPDATE outbox SET published_at = now(), updated_at = now() WHERE job_id = @job_id::uuid`
+	UpdateOutboxJobSql = `UPDATE jobs.outbox SET published_at = now(), updated_at = now() WHERE job_id = @job_id::uuid`
 )
 
 func NewPostgresRunStore(postgresStore *PostgresStore, workerQueues map[jobs.JobType]*awsjobs.SQSJobQueue) *PostgresRunStore {
@@ -57,7 +59,7 @@ func NewPostgresRunStore(postgresStore *PostgresStore, workerQueues map[jobs.Job
 // the identifier used to update the existing job record.
 func (s *PostgresRunStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) error {
 
-	tx, err := s.Store.Pool.Begin(ctx)
+	tx, err := s.Store.UserS3DB.Pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
@@ -88,7 +90,7 @@ func (s *PostgresRunStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) e
 
 // FlushJobs processes jobs from the outbox, sends them to the job queue, and deletes them from the outbox.
 func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
-	tx, err := s.Store.Pool.Begin(ctx)
+	tx, err := s.Store.UserS3DB.Pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin outbox transaction: %w", err)
 	}
@@ -96,7 +98,7 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 
 	jobList := make([]*jobs.Job, 0)
 
-	rows, err := s.Store.Pool.Query(ctx,
+	rows, err := s.Store.UserS3DB.Pool.Query(ctx,
 		ListOutboxJobsSql,
 		pgx.NamedArgs{
 			"limit": 100,
@@ -108,7 +110,7 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 	defer rows.Close()
 
 	for rows.Next() {
-		var jobUser aws.ObjectUser
+		var jobUser users.User
 		var job jobs.Job
 		if err := rows.Scan(&job.ID,
 			&jobUser.ID,
