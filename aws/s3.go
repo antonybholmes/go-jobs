@@ -9,6 +9,7 @@ import (
 
 	"github.com/antonybholmes/go-jobs"
 	sysfiles "github.com/antonybholmes/go-sys/files"
+	"github.com/antonybholmes/go-sys/log"
 	awsusers "github.com/antonybholmes/go-users/aws"
 )
 
@@ -31,6 +32,7 @@ func (s *S3JobStore) Upload(ctx context.Context, job *jobs.Job) error {
 	}
 
 	for _, file := range job.Files {
+		log.Debug().Msgf("uploading file %s to S3", file.Object.Key)
 		if err := s.UploadFile(ctx, file); err != nil {
 			return fmt.Errorf("upload file %s to S3: %w", file.Object.Key, err)
 		}

@@ -58,14 +58,16 @@ func (c *SubmitJobConsumer) ConsumeJobs(ctx context.Context) error {
 	consumer.Consume(ctx, func(ctx context.Context, job *jobs.Job) error {
 		// Process the job here
 
-		log.Debug().Msgf("Processing submit job: job ID: %v, status: %v, type: %v  ", job.ID, job.Status, job.Type)
+		log.Debug().Msgf("Processing submit job: job ID: %v, status: %v, type: %v, number of files: %v", job.ID, job.Status, job.Type, len(job.Files))
 
 		// add bucket and other necessary metadata to the job
 		job.Bucket = c.s3Store.Bucket()
 
-		// we must add keys to each job file
+		// we must add keys to each job file and enforce their structure
 		for _, file := range job.Files {
 			file.Object.Key = awsjobs.MakeS3JobFileInputKey(job, file)
+
+			log.Debug().Msgf("Setting S3 key for job file: %v", file.Object.Key)
 		}
 
 		if err := c.dbStore.InsertJob(ctx, job); err != nil {

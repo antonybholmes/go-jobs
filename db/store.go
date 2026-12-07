@@ -88,7 +88,8 @@ const (
 	InsertJobFileSql = `INSERT INTO jobs.files 
 		(job_id, file_role_id, object_id)
 		VALUES 
-		(@job_id::uuid, @file_role_id, @object_id)`
+		(@job_id::uuid, @file_role_id, @object_id)
+		ON CONFLICT (job_id, file_role_id, object_id) DO NOTHING`
 
 	SelectJobUserInfoSql = `SELECT 
 		user_id, 
@@ -611,13 +612,15 @@ func InsertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job) error {
 			fileRoleID = FileRoleOutputID
 		}
 
-		err := s3db.InsertObjectTx(ctx, tx, bucket, file.Object)
+		err := s3db.InsertS3ObjectTx(ctx, tx, bucket, file.Object)
 
 		if err != nil {
 			return fmt.Errorf("insert object: %w", err)
 		}
 
 		// link s3 object to job file in the database
+		log.Debug().Msgf("Linking S3 object to job file: %v", file.Object.ID)
+
 		_, err = tx.Exec(ctx,
 			InsertJobFileSql,
 			pgx.NamedArgs{

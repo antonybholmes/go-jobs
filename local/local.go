@@ -168,6 +168,8 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 
 	outputObject := p.s3ObjectStore.NewS3Object(zipKey, zipFilename, job.User, fileSizeBytes, nil)
 
+	log.Debug().Str("jobId", job.ID).Str("file", zipKey).Int64("size", fileSizeBytes).Msg("Uploaded output zip to S3")
+
 	outputFile := jobs.NewJobFile(jobs.FileRoleOutput, outputObject)
 
 	//

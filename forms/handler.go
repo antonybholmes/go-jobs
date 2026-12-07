@@ -7,6 +7,7 @@ import (
 	"github.com/antonybholmes/go-jobs/aws"
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
 	"github.com/antonybholmes/go-sys/log"
+	awsusers "github.com/antonybholmes/go-users/aws"
 	"github.com/antonybholmes/go-users/middleware"
 	"github.com/antonybholmes/go-users/token"
 	"github.com/antonybholmes/go-web"
@@ -18,25 +19,25 @@ type (
 	// SubmitHandler handles the submission of jobs, including validating metadata,
 	// uploading files to the object store, and sending jobs to the job queue.
 	SubmitHandler struct {
-		jobQueue    jobs.JobQueue
-		objectStore *aws.S3JobStore
-		form        *webforms.FormParser
-		jobType     jobs.JobType
-		bucket      string
+		jobQueue jobs.JobQueue
+		JobStore *aws.S3JobStore
+		form     *webforms.FormParser
+		jobType  jobs.JobType
+		bucket   string
 	}
 )
 
 func NewSubmitJobHandler(jobType jobs.JobType,
 	jobQueue jobs.JobQueue,
-	objectStore *aws.S3JobStore,
+	jobStore *aws.S3JobStore,
 	bucket string,
 	maxBody int64) *SubmitHandler {
 	return &SubmitHandler{
-		jobType:     jobType,
-		jobQueue:    jobQueue,
-		objectStore: objectStore,
-		bucket:      bucket,
-		form:        webforms.NewFormParser().SetMaxBody(maxBody),
+		jobType:  jobType,
+		jobQueue: jobQueue,
+		JobStore: jobStore,
+		bucket:   bucket,
+		form:     webforms.NewFormParser().SetMaxBody(maxBody),
 	}
 }
 
@@ -75,20 +76,6 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 	// defer cleanup to ensure files are closed on all return paths.
 	defer cleanup()
 
-	//id := uuid.NewV7()
-
-	// job := jobs.Job{
-	// 	ID:   id.String(),
-	// 	Type: h.jobType,
-	// 	User: jobs.JobUser{
-	// 		ID:    userID,
-	// 		Email: user.Email,
-	// 	},
-	// 	Status:    jobs.JobStatusSubmitted,
-	// 	CreatedAt: time.Now().UTC(),
-	// 	UpdatedAt: time.Now().UTC(),
-	// }
-
 	jobUser := token.BasicUserFromJwtUser(jwtUser)
 
 	job := jobs.NewJob(name, jobUser, h.jobType, h.bucket)
@@ -97,7 +84,11 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 
 	for _, formFile := range formFiles {
 		key := awsjobs.MakeS3InputKey(job, formFile.Filename)
-		object := h.objectStore.S3ObjectStore.NewS3Object(key, formFile.Filename, jobUser, formFile.Size, nil)
+		object := awsusers.NewS3Object(key,
+			formFile.Filename,
+			jobUser,
+			formFile.Size,
+			formFile.Content)
 
 		jobFile := jobs.NewJobFile(
 			jobs.FileRoleInput,
@@ -110,7 +101,7 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 	}
 
 	// Store
-	if err := h.objectStore.Upload(c.Request.Context(), job); err != nil {
+	if err := h.JobStore.Upload(c.Request.Context(), job); err != nil {
 		log.Error().Msgf("upload job file: job_id=%s error=%v", job.ID, err)
 
 		// The upload failed, so remove any partially uploaded objects.
@@ -126,14 +117,6 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 		cleanup()
 		return nil, errors.New("could not send job to queue")
 	}
-
-	// if err := h.jobStore.CreateJob(c.Request.Context(), j); err != nil {
-	// 	// A failed commit can have an unknown outcome, so deleting the object here
-	// 	// could destroy a successfully committed job's input.
-	// 	log.Error().Msgf("persist uploaded job; object may need reconciliation: job_id=%s bucket=%s key=%s error=%v", j.ID, j.Bucket, j.Key, err)
-	// 	web.InternalErrorResp(c, errors.New("could not persist job"))
-	// 	return
-	// }
 
 	return job, nil
 }
