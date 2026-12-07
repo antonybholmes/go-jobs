@@ -166,7 +166,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 		return err
 	}
 
-	outputObject := p.s3ObjectStore.NewS3Object(zipKey, zipFilename, job.User, fileSizeBytes, nil)
+	outputObject := awsusers.NewS3Object(zipKey, zipFilename, job.User, fileSizeBytes, nil)
 
 	log.Debug().Str("jobId", job.ID).Str("file", zipKey).Int64("size", fileSizeBytes).Msg("Uploaded output zip to S3")
 
