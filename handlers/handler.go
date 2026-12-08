@@ -23,7 +23,7 @@ type (
 		s3JobStore  *awsjobs.S3JobStore
 		runJobQueue *awsjobs.SQSJobQueue
 		emailQueue  jobs.MailQueue
-		dbStore     *dbjobs.PostgresStore
+		dbStore     *dbjobs.PostgresJobStore
 	}
 
 	RunJobConsumer struct {
@@ -36,7 +36,7 @@ func NewSubmitJobConsumer(sqsConsumer *awsweb.SQSConsumer,
 	sqsClient *sqs.Client,
 	s3Store *awsweb.S3Store,
 	s3JobStore *awsjobs.S3JobStore,
-	dbStore *dbjobs.PostgresStore,
+	dbStore *dbjobs.PostgresJobStore,
 	runJobQueue *awsjobs.SQSJobQueue,
 	emailQueue jobs.MailQueue,
 ) *SubmitJobConsumer {
@@ -59,9 +59,6 @@ func (c *SubmitJobConsumer) ConsumeJobs(ctx context.Context) error {
 		// Process the job here
 
 		log.Debug().Msgf("Processing submit job: job ID: %v, status: %v, type: %v, number of files: %v", job.ID, job.Status, job.Type, len(job.Files))
-
-		// add bucket and other necessary metadata to the job
-		job.Bucket = c.s3Store.Bucket()
 
 		// we must add keys to each job file and enforce their structure
 		for _, file := range job.Files {

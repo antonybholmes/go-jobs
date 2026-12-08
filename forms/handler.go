@@ -87,7 +87,6 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 		key := awsjobs.MakeS3InputKey(job, formFile.Filename)
 		object := awsusers.NewS3Object(key,
 			formFile.Filename,
-			jobUser,
 			formFile.Size,
 			formFile.Content)
 

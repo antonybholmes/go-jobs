@@ -32,7 +32,7 @@ func (s *S3JobStore) Upload(ctx context.Context, job *jobs.Job) error {
 	}
 
 	for _, file := range job.Files {
-		log.Debug().Msgf("uploading file %s to S3", file.Object.Key)
+		log.Debug().Msgf("uploading file %s to S3 bucket %s", file.Object.Key, s.S3ObjectStore.S3Store.Bucket())
 		if err := s.UploadFile(ctx, file); err != nil {
 			return fmt.Errorf("upload file %s to S3: %w", file.Object.Key, err)
 		}

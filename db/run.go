@@ -29,7 +29,6 @@ const (
 			j.name as job_name, 
 			jt.name as type, 
 			js.name as status,
-			j.bucket,
 			j.created_at,
 			j.updated_at
 		FROM jobs.jobs j

@@ -42,12 +42,15 @@ type (
 const (
 	MaxAgeDays = 30
 
-	CountJobsSql = `SELECT 
+	// Count all jobs for a specific user, excluding soft deleted jobs.
+	// Count all jobs for all users, excluding soft deleted jobs.
+	CountUserJobsSql = `SELECT 
 			COUNT(j.id) 
 		FROM jobs.jobs j
 		JOIN jobs.types jt ON j.type_id = jt.id
 		WHERE 
 			j.user_id = @user_id::uuid AND 
+			j.deleted_at IS NULL AND 
 			(@types::text[] IS NULL OR jt.name = ANY(@types::text[]))`
 
 	CountAllJobsSql = `SELECT 
@@ -59,13 +62,17 @@ const (
 
 	// If job already exists, update its status.
 	InsertJobSql = `INSERT INTO jobs.jobs
-		(id, user_id, name, type_id, status_id, bucket, created_at, updated_at)
+		(id, user_id, name, type_id, status_id, created_at, updated_at)
 		VALUES 
-		(@id::uuid, @user_id::uuid, @name, @type_id, @status_id, @bucket, @created_at, @updated_at)
+		(@id::uuid, @user_id::uuid, @name, @type_id, @status_id, @created_at, @updated_at)
 		ON CONFLICT (id) 
 		DO UPDATE SET
 			status_id = EXCLUDED.status_id,
 			updated_at = NOW()`
+
+	// Soft delete a job for a specific user
+	UserDeleteJobSql = `UPDATE jobs.jobs SET deleted_at = NOW()
+		WHERE id = @id::uuid AND user_id = @user_id::uuid`
 
 	InsertOutboxJobSql = `INSERT INTO jobs.outbox
 		(job_id)
@@ -97,14 +104,15 @@ const (
 		FROM jobs.jobs JOIN jobs.types ON jobs.type_id = jobs.types.id 
 		WHERE jobs.id = @id::uuid`
 
-	SearchJobsSql = `SELECT 
+	// Search jobs for a specific user with optional filters for job types and age.
+	// This will exclude jobs that have been soft deleted.
+	SearchUserJobsSql = `SELECT 
 			j.id, 
 			j.user_id, 
 			u.email, 
 			j.name,
 			jt.name as type, 
 			js.name as status,
-			j.bucket,
 			j.created_at,
 			j.updated_at
 		FROM jobs.jobs j
@@ -113,6 +121,7 @@ const (
 		JOIN jobs.types jt ON j.type_id = jt.id
 		WHERE 
 			j.user_id = @user_id::uuid AND 
+			j.deleted_at IS NULL AND 
 			(@types::text[] IS NULL OR jt.name = ANY(@types::text[])) AND
 			-- no older than 30 days
 			(@max_age_days < 0 OR j.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))
@@ -152,6 +161,8 @@ const (
 			f.id as file_id,
 			f.job_id,
 			fr.name as role,
+			f.created_at,
+			f.updated_at,
 			o.id as object_id,
 			o.object_key,
 			o.filename,
@@ -170,6 +181,8 @@ const (
 			f.id as file_id,
 			f.job_id,
 			fr.name as role,
+			f.created_at,
+			f.updated_at,
 			o.id as object_id,
 			o.object_key,
 			o.filename,
@@ -336,7 +349,7 @@ func (s *PostgresJobStore) CountJobs(ctx context.Context,
 
 	var count int
 
-	if err := s.UserS3DB.Pool.QueryRow(ctx, CountJobsSql, params).Scan(&count); err != nil {
+	if err := s.UserS3DB.Pool.QueryRow(ctx, CountUserJobsSql, params).Scan(&count); err != nil {
 		return nil, fmt.Errorf("count jobs: %w", err)
 	}
 
@@ -345,6 +358,18 @@ func (s *PostgresJobStore) CountJobs(ctx context.Context,
 	stats := sysdb.NewRecordStats(count, pageSize)
 
 	return stats, nil
+}
+
+func (s *PostgresJobStore) DeleteJob(ctx context.Context, userID, jobID string) error {
+	_, err := s.UserS3DB.Pool.Exec(ctx, UserDeleteJobSql,
+		pgx.NamedArgs{
+			"user_id": userID,
+			"id":      jobID,
+		})
+	if err != nil {
+		return fmt.Errorf("delete job: %w", err)
+	}
+	return nil
 }
 
 // List all jobs for a given user.
@@ -365,7 +390,7 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 	}
 
 	stats, err := s.countJobs(ctx,
-		CountJobsSql,
+		CountUserJobsSql,
 		params,
 		page,
 	)
@@ -381,7 +406,7 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 		"offset":       (page.Page - 1) * page.PageSize,
 	}
 
-	return s.searchJobs(ctx, SearchJobsSql, params, jobTypes, stats)
+	return s.searchJobs(ctx, SearchUserJobsSql, params, jobTypes, stats)
 }
 
 func (s *PostgresJobStore) SearchAllJobs(ctx context.Context,
@@ -444,7 +469,7 @@ func (s *PostgresJobStore) searchJobs(ctx context.Context,
 		params["types"] = jobTypes
 	}
 
-	txRun := sysdb.NewTxRun(s.UserS3DB.Pool).ReadOnly(true)
+	txRun := sysdb.NewTxRun(s.UserS3DB.Pool)
 
 	jobList := make([]*jobs.Job, 0)
 
@@ -456,11 +481,11 @@ func (s *PostgresJobStore) searchJobs(ctx context.Context,
 		)
 
 		if err != nil {
-			return fmt.Errorf("list jobs: %w", err)
+			return fmt.Errorf("list jobs: %w, sql: %s", err, sql)
 		}
 		defer rows.Close()
 
-		//log.Debug().Msgf("listing jobs for user %s, page %v, query %s", userID, params, ListJobsSql)
+		//log.Debug().Msgf("listing jobs for user %s, page %v, query %s", params["user_id"], params["page"], sql)
 
 		for rows.Next() {
 			var jobUser users.User
@@ -503,7 +528,7 @@ func (s *PostgresJobStore) addJobFilesToJobs(ctx context.Context, tx pgx.Tx, job
 		return nil
 	}
 
-	bucket, err := awsdb.InsertBucketTx(ctx, tx, s.UserS3DB.Bucket)
+	bucket, err := s.UserS3DB.InsertBucketTx(ctx, tx)
 	if err != nil {
 		return fmt.Errorf("insert bucket: %w", err)
 	}
@@ -529,26 +554,30 @@ func (s *PostgresJobStore) addJobFilesToJobs(ctx context.Context, tx pgx.Tx, job
 	defer fileRows.Close()
 
 	for fileRows.Next() {
-		var fileID string
+
 		var jobID string
-		var role jobs.FileRole
-		object := awsuser.UserS3DBObject{Bucket: bucket}
-		if err := fileRows.Scan(&fileID,
+
+		file := jobs.JobFile{
+			Object: &awsuser.UserS3DBObject{Bucket: bucket.ID}}
+
+		if err := fileRows.Scan(&file.ID,
 			&jobID,
-			&role,
-			&object.ID,
-			&object.Key,
-			&object.Name,
-			&object.ContentType,
-			&object.Size,
-			&object.CreatedAt,
-			&object.UpdatedAt); err != nil {
+			&file.Role,
+			&file.CreatedAt,
+			&file.UpdatedAt,
+			&file.Object.ID,
+			&file.Object.Key,
+			&file.Object.Name,
+			&file.Object.ContentType,
+			&file.Object.Size,
+			&file.Object.CreatedAt,
+			&file.Object.UpdatedAt); err != nil {
 			return fmt.Errorf("scan job file: %w", err)
 		}
 
-		file := jobs.NewJobFileFromRecord(fileID, role, &object)
+		//file := jobs.NewJobFileFromRecord(fileID, role, &object)
 
-		jobMap[jobID].Files = append(jobMap[jobID].Files, file)
+		jobMap[jobID].Files = append(jobMap[jobID].Files, &file)
 	}
 
 	if err := fileRows.Err(); err != nil {
@@ -574,27 +603,29 @@ func (s *PostgresJobStore) FindJobFileById(ctx context.Context,
 		JobFileSql,
 		params)
 
-	var fileID string
 	var jobID string
-	var role jobs.FileRole
-	object := awsuser.UserS3DBObject{User: &users.User{ID: userID}}
-	if err := row.Scan(&fileID,
+
+	file := jobs.JobFile{
+		Object: &awsuser.UserS3DBObject{User: userID},
+	}
+
+	if err := row.Scan(&file.ID,
 		&jobID,
-		&role,
-		&object.ID,
-		&object.Key,
-		&object.Name,
-		&object.ContentType,
-		&object.Size,
-		&object.CreatedAt,
-		&object.UpdatedAt); err != nil {
+		&file.Role,
+		&file.CreatedAt,
+		&file.UpdatedAt,
+		&file.Object.ID,
+		&file.Object.Key,
+		&file.Object.Name,
+		&file.Object.ContentType,
+		&file.Object.Size,
+		&file.Object.CreatedAt,
+		&file.Object.UpdatedAt); err != nil {
 
 		return nil, fmt.Errorf("find job file by id: %w", err)
 	}
 
-	file := jobs.NewJobFileFromRecord(fileID, role, &object)
-
-	return file, nil
+	return &file, nil
 }
 
 func (s *PostgresJobStore) InsertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job) error {
