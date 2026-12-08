@@ -208,7 +208,7 @@ const (
 	// Special, known job status IDs for the system
 	JobStatusSubmittedID  TypeID = 1
 	JobStatusDispatchedID TypeID = 2
-	JobStatusRunningID    TypeID = 3
+	JobStatusStartedID    TypeID = 3
 	JobStatusCompletedID  TypeID = 4
 	JobStatusFailedID     TypeID = 5
 	JobStatusCancelledID  TypeID = 6
@@ -222,7 +222,7 @@ var (
 	JobStatusMap = map[jobs.JobStatus]TypeID{
 		jobs.JobStatusSubmitted:  JobStatusSubmittedID,
 		jobs.JobStatusDispatched: JobStatusDispatchedID,
-		jobs.JobStatusRunning:    JobStatusRunningID,
+		jobs.JobStatusStarted:    JobStatusStartedID,
 		jobs.JobStatusCompleted:  JobStatusCompletedID,
 		jobs.JobStatusError:      JobStatusFailedID,
 		jobs.JobStatusCancelled:  JobStatusCancelledID,

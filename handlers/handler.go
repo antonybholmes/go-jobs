@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/antonybholmes/go-jobs/local"
 
@@ -72,11 +71,10 @@ func (c *SubmitJobConsumer) ConsumeJobs(ctx context.Context) error {
 		}
 
 		// Send a submitted email
-		mailItem := jobs.NewJobMailItem(job)
-
-		if err := c.emailQueue.SendMail(ctx, mailItem); err != nil {
-			return fmt.Errorf("send email for job %s: %w", job.ID, err)
-		}
+		// mailItem := jobs.NewJobMailItem(job)
+		// if err := c.emailQueue.SendMail(ctx, mailItem); err != nil {
+		// 	return fmt.Errorf("send email for job %s: %w", job.ID, err)
+		// }
 
 		return nil
 

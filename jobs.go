@@ -70,7 +70,7 @@ const (
 	JobStatusSubmitted JobStatus = "submitted"
 	//JobStatusQueued     JobStatus = "queued"
 	JobStatusDispatched JobStatus = "dispatched"
-	JobStatusRunning    JobStatus = "running"
+	JobStatusStarted    JobStatus = "started"
 	JobStatusCompleted  JobStatus = "completed"
 	JobStatusError      JobStatus = "error"
 	JobStatusCancelled  JobStatus = "cancelled"
@@ -206,8 +206,8 @@ func (j *Job) ChangeStatus(status JobStatus) *Job {
 	return newJob
 }
 
-func (j *Job) Running() *Job {
-	return j.ChangeStatus(JobStatusRunning)
+func (j *Job) Started() *Job {
+	return j.ChangeStatus(JobStatusStarted)
 }
 
 func (j *Job) Completed() *Job {

@@ -81,15 +81,15 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	}
 
 	// indicate we are now running
-	runningJob := job.Running()
+	startedJob := job.Started()
 
-	if err := p.dbStore.UpdateJobStatus(ctx, runningJob); err != nil {
+	if err := p.dbStore.UpdateJobStatus(ctx, startedJob); err != nil {
 		log.Error().Str("jobId", job.ID).Err(err).Msg("Failed to send job to queue")
 		return err
 	}
 
 	// Send email to notify the user that the job has been started
-	mailItem := jobs.NewJobMailItem(runningJob)
+	mailItem := jobs.NewJobMailItem(startedJob)
 
 	if err := p.EmailQueue.SendMail(ctx, mailItem); err != nil {
 		return fmt.Errorf("send email for job %s: %w", job.ID, err)
