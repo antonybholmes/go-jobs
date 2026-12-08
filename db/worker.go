@@ -11,11 +11,11 @@ import (
 
 type (
 	PostgresWorkerStore struct {
-		Store *PostgresStore
+		Store *PostgresJobStore
 	}
 )
 
-func NewPostgresWorkerStore(postgresStore *PostgresStore) *PostgresWorkerStore {
+func NewPostgresWorkerStore(postgresStore *PostgresJobStore) *PostgresWorkerStore {
 	return &PostgresWorkerStore{
 		Store: postgresStore,
 	}
@@ -44,7 +44,7 @@ func (s *PostgresWorkerStore) UpdateJobStatus(ctx context.Context, job *jobs.Job
 	}
 
 	// if output job, insert the output files into the database
-	if err := InsertJobFiles(ctx, tx, job); err != nil {
+	if err := s.Store.InsertJobFiles(ctx, tx, job); err != nil {
 		return fmt.Errorf("insert job files: %w", err)
 	}
 

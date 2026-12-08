@@ -18,8 +18,8 @@ type (
 
 	JobFile struct {
 		sysdb.UUIDEntity
-		Role   FileRole      `json:"role"`
-		Object *aws.S3Object `json:"object"`
+		Object *aws.UserS3DBObject `json:"object"`
+		Role   FileRole            `json:"role"`
 	}
 
 	// Job represents a unit of work to be processed.
@@ -34,7 +34,7 @@ type (
 		// The S3 bucket where job files are stored.
 		// This is not exposed in the JSON representation since users
 		// do not need to see the underlying storage details.
-		Bucket    string     `json:"bucket,omitempty"`
+		//Bucket    string     `json:"bucket,omitempty"`
 		Status    JobStatus  `json:"status,omitempty"`
 		CreatedAt time.Time  `json:"createdAt"`
 		UpdatedAt time.Time  `json:"updatedAt"`
@@ -90,14 +90,14 @@ func (f *JobFile) Sanitize() *JobFile {
 	return f
 }
 
-func NewJobFile(fileType FileRole, object *aws.S3Object) *JobFile {
+func NewJobFile(fileType FileRole, object *aws.UserS3DBObject) *JobFile {
 	id := uuid.NewV7()
 
 	return NewJobFileFromRecord(id.String(), fileType, object)
 }
 
 // NewJobFileFromRecord creates a new JobFile instance from the given record details.
-func NewJobFileFromRecord(id string, fileType FileRole, object *aws.S3Object) *JobFile {
+func NewJobFileFromRecord(id string, fileType FileRole, object *aws.UserS3DBObject) *JobFile {
 
 	file := JobFile{
 		ID:     id,
@@ -108,14 +108,13 @@ func NewJobFileFromRecord(id string, fileType FileRole, object *aws.S3Object) *J
 	return &file
 }
 
-func NewJob(name string, user *users.User, jobType JobType, bucket string) *Job {
+func NewJob(name string, user *users.User, jobType JobType) *Job {
 	id := uuid.NewV7()
 
 	return &Job{
 		ID:        id.String(),
 		Name:      name,
 		User:      user,
-		Bucket:    bucket,
 		Type:      jobType,
 		Status:    JobStatusSubmitted,
 		CreatedAt: time.Now().UTC(),
@@ -191,7 +190,6 @@ func (j *Job) Copy() *Job {
 // Operates in-place on the job and its files.
 func (j *Job) Sanitize() *Job {
 	j.User.Email = ""
-	j.Bucket = ""
 
 	for _, f := range j.Files {
 		f.Sanitize()

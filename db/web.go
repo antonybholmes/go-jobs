@@ -13,7 +13,7 @@ import (
 
 type (
 	PostgresWebStore struct {
-		Store              *PostgresStore
+		Store              *PostgresJobStore
 		CloudFrontJobStore *awsjobs.CloudFrontJobStore
 	}
 
@@ -24,7 +24,7 @@ type (
 	}
 )
 
-func NewPostgresWebStore(store *PostgresStore, cloudFrontJobStore *awsjobs.CloudFrontJobStore) *PostgresWebStore {
+func NewPostgresWebStore(store *PostgresJobStore, cloudFrontJobStore *awsjobs.CloudFrontJobStore) *PostgresWebStore {
 	return &PostgresWebStore{
 		Store:              store,
 		CloudFrontJobStore: cloudFrontJobStore,

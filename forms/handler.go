@@ -11,6 +11,7 @@ import (
 	"github.com/antonybholmes/go-users/middleware"
 	"github.com/antonybholmes/go-users/token"
 	"github.com/antonybholmes/go-web"
+	awsweb "github.com/antonybholmes/go-web/aws"
 	webforms "github.com/antonybholmes/go-web/forms"
 	"github.com/gin-gonic/gin"
 )
@@ -23,14 +24,14 @@ type (
 		JobStore *aws.S3JobStore
 		form     *webforms.FormParser
 		jobType  jobs.JobType
-		bucket   string
+		bucket   *awsweb.S3Bucket
 	}
 )
 
 func NewSubmitJobHandler(jobType jobs.JobType,
 	jobQueue jobs.JobQueue,
 	jobStore *aws.S3JobStore,
-	bucket string,
+	bucket *awsweb.S3Bucket,
 	maxBody int64) *SubmitHandler {
 	return &SubmitHandler{
 		jobType:  jobType,
@@ -78,7 +79,7 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 
 	jobUser := token.BasicUserFromJwtUser(jwtUser)
 
-	job := jobs.NewJob(name, jobUser, h.jobType, h.bucket)
+	job := jobs.NewJob(name, jobUser, h.jobType)
 
 	//files := make([]*jobs.JobFile, 0, 10)
 

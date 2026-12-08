@@ -10,12 +10,12 @@ import (
 
 type (
 	PostgresSubmitStore struct {
-		PostgresStore *PostgresStore
+		PostgresStore *PostgresJobStore
 		EmailQueue    jobs.MailQueue
 	}
 )
 
-func NewPostgresSubmitStore(postgresStore *PostgresStore, emailQueue jobs.MailQueue) *PostgresSubmitStore {
+func NewPostgresSubmitStore(postgresStore *PostgresJobStore, emailQueue jobs.MailQueue) *PostgresSubmitStore {
 	return &PostgresSubmitStore{
 		PostgresStore: postgresStore,
 		EmailQueue:    emailQueue,

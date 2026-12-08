@@ -11,16 +11,16 @@ import (
 	basemath "github.com/antonybholmes/go-sys/math"
 	"github.com/antonybholmes/go-users"
 
-	"github.com/antonybholmes/go-users/aws"
-	s3db "github.com/antonybholmes/go-users/db/s3"
+	awsuser "github.com/antonybholmes/go-users/aws"
+	awsdb "github.com/antonybholmes/go-users/db/aws"
 	"github.com/jackc/pgx/v5"
 )
 
 type (
 	TypeID int
 
-	PostgresStore struct {
-		UserS3DB   *s3db.UserS3DBStore
+	PostgresJobStore struct {
+		UserS3DB   *awsdb.UserS3DBStore
 		MaxAgeDays int
 	}
 
@@ -226,8 +226,8 @@ func NewJobSearchResult(jobs []*jobs.Job, stats *sysdb.RecordStats) *JobSearchRe
 	}
 }
 
-func NewPostgresStore(db *s3db.UserS3DBStore) *PostgresStore {
-	return &PostgresStore{
+func NewPostgresStore(db *awsdb.UserS3DBStore) *PostgresJobStore {
+	return &PostgresJobStore{
 		UserS3DB:   db,
 		MaxAgeDays: MaxAgeDays,
 	}
@@ -235,12 +235,12 @@ func NewPostgresStore(db *s3db.UserS3DBStore) *PostgresStore {
 
 // SetMaxAgeDays sets the maximum age of jobs and files to be considered.
 // A negative value disables the filter.
-func (s *PostgresStore) SetMaxAgeDays(maxAgeDays int) *PostgresStore {
+func (s *PostgresJobStore) SetMaxAgeDays(maxAgeDays int) *PostgresJobStore {
 	s.MaxAgeDays = maxAgeDays
 	return s
 }
 
-func (s *PostgresStore) InsertJob(ctx context.Context, job *jobs.Job) error {
+func (s *PostgresJobStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 
 	tx, err := s.UserS3DB.Pool.Begin(ctx)
 	if err != nil {
@@ -254,7 +254,6 @@ func (s *PostgresStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 	args := pgx.NamedArgs{
 		"id":        job.ID,
 		"status_id": JobStatusMap[job.Status],
-		"bucket":    job.Bucket,
 	}
 
 	var sql string
@@ -269,7 +268,6 @@ func (s *PostgresStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 
 		// Insertions need extra fields for new jobs
 		args["user_id"] = job.User.ID
-		args["email"] = job.User.Email
 		args["name"] = job.Name
 		args["type_id"] = typeID
 		args["created_at"] = job.CreatedAt
@@ -294,7 +292,7 @@ func (s *PostgresStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 	log.Debug().Msgf("Inserting job files: %v", job.Files)
 
 	// Insert job files associated with the job
-	err = InsertJobFiles(ctx, tx, job)
+	err = s.InsertJobFiles(ctx, tx, job)
 
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to insert job files")
@@ -320,7 +318,7 @@ func (s *PostgresStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 
 // CountJobs returns the total number of jobs and pagination statistics for a given user.
 // Page size will be clamped to the range [1, PageSize].
-func (s *PostgresStore) CountJobs(ctx context.Context,
+func (s *PostgresJobStore) CountJobs(ctx context.Context,
 	userID string,
 	jobTypes []string,
 	pageSize int) (*sysdb.RecordStats, error) {
@@ -352,7 +350,7 @@ func (s *PostgresStore) CountJobs(ctx context.Context,
 // List all jobs for a given user.
 // Page size will be clamped to the range [1, PageSize].
 // Page numbers start at 1.
-func (s *PostgresStore) SearchJobs(ctx context.Context,
+func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 	userID string,
 	jobTypes []string,
 	page *sysdb.RecordPage) (*JobSearchResult, error) {
@@ -386,7 +384,7 @@ func (s *PostgresStore) SearchJobs(ctx context.Context,
 	return s.searchJobs(ctx, SearchJobsSql, params, jobTypes, stats)
 }
 
-func (s *PostgresStore) SearchAllJobs(ctx context.Context,
+func (s *PostgresJobStore) SearchAllJobs(ctx context.Context,
 	jobTypes []string,
 	page *sysdb.RecordPage) (*JobSearchResult, error) {
 
@@ -419,7 +417,7 @@ func (s *PostgresStore) SearchAllJobs(ctx context.Context,
 	return s.searchJobs(ctx, SearchAllJobsSql, params, jobTypes, stats)
 }
 
-func (s *PostgresStore) countJobs(ctx context.Context,
+func (s *PostgresJobStore) countJobs(ctx context.Context,
 	sql string,
 	params pgx.NamedArgs,
 	page *sysdb.RecordPage) (*sysdb.RecordStats, error) {
@@ -436,7 +434,7 @@ func (s *PostgresStore) countJobs(ctx context.Context,
 
 }
 
-func (s *PostgresStore) searchJobs(ctx context.Context,
+func (s *PostgresJobStore) searchJobs(ctx context.Context,
 	sql string,
 	params pgx.NamedArgs,
 	jobTypes []string,
@@ -446,49 +444,53 @@ func (s *PostgresStore) searchJobs(ctx context.Context,
 		params["types"] = jobTypes
 	}
 
-	rows, err := s.UserS3DB.Pool.Query(ctx,
-		sql,
-		params,
-	)
-
-	if err != nil {
-		return nil, fmt.Errorf("list jobs: %w", err)
-	}
-	defer rows.Close()
+	txRun := sysdb.NewTxRun(s.UserS3DB.Pool).ReadOnly(true)
 
 	jobList := make([]*jobs.Job, 0)
 
-	//log.Debug().Msgf("listing jobs for user %s, page %v, query %s", userID, params, ListJobsSql)
+	if err := txRun.RunTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 
-	for rows.Next() {
-		var jobUser users.User
-		var job jobs.Job
+		rows, err := tx.Query(ctx,
+			sql,
+			params,
+		)
 
-		if err := rows.Scan(&job.ID,
-			&jobUser.ID,
-			&jobUser.Email,
-			&job.Name,
-			&job.Type,
-			&job.Status,
-			&job.Bucket,
-			&job.CreatedAt,
-			&job.UpdatedAt); err != nil {
-			return nil, fmt.Errorf("scan job: %w", err)
+		if err != nil {
+			return fmt.Errorf("list jobs: %w", err)
 		}
-		// Add the job user to the job
-		job.User = &jobUser
-		jobList = append(jobList, &job)
-	}
+		defer rows.Close()
 
-	if err := rows.Err(); err != nil {
-		log.Debug().Msgf("error listing jobs: %v", err)
-		return nil, fmt.Errorf("list jobs: %w", err)
-	}
+		//log.Debug().Msgf("listing jobs for user %s, page %v, query %s", userID, params, ListJobsSql)
 
-	// get all files for all jobs and allocate to each job
+		for rows.Next() {
+			var jobUser users.User
+			var job jobs.Job
 
-	if err := s.addJobFilesToJobs(ctx, jobList); err != nil {
-		return nil, fmt.Errorf("add job files to jobs: %w", err)
+			if err := rows.Scan(&job.ID,
+				&jobUser.ID,
+				&jobUser.Email,
+				&job.Name,
+				&job.Type,
+				&job.Status,
+				&job.CreatedAt,
+				&job.UpdatedAt); err != nil {
+				return fmt.Errorf("scan job: %w", err)
+			}
+			// Add the job user to the job
+			job.User = &jobUser
+			jobList = append(jobList, &job)
+		}
+
+		if err := rows.Err(); err != nil {
+			log.Debug().Msgf("error listing jobs: %v", err)
+			return fmt.Errorf("list jobs: %w", err)
+		}
+
+		// get all files for all jobs and allocate to each job
+
+		return s.addJobFilesToJobs(ctx, tx, jobList)
+	}); err != nil {
+		return nil, fmt.Errorf("search jobs tx: %w", err)
 	}
 
 	results := NewJobSearchResult(jobList, stats)
@@ -496,9 +498,14 @@ func (s *PostgresStore) searchJobs(ctx context.Context,
 	return results, nil
 }
 
-func (s *PostgresStore) addJobFilesToJobs(ctx context.Context, jobList []*jobs.Job) error {
+func (s *PostgresJobStore) addJobFilesToJobs(ctx context.Context, tx pgx.Tx, jobList []*jobs.Job) error {
 	if len(jobList) == 0 {
 		return nil
+	}
+
+	bucket, err := awsdb.InsertBucketTx(ctx, tx, s.UserS3DB.Bucket)
+	if err != nil {
+		return fmt.Errorf("insert bucket: %w", err)
 	}
 
 	ids := make([]string, 0, len(jobList))
@@ -509,7 +516,7 @@ func (s *PostgresStore) addJobFilesToJobs(ctx context.Context, jobList []*jobs.J
 		jobMap[job.ID] = job
 	}
 
-	fileRows, err := s.UserS3DB.Pool.Query(ctx,
+	fileRows, err := tx.Query(ctx,
 		ListJobFilesSql,
 		pgx.NamedArgs{
 			"ids": ids,
@@ -525,7 +532,7 @@ func (s *PostgresStore) addJobFilesToJobs(ctx context.Context, jobList []*jobs.J
 		var fileID string
 		var jobID string
 		var role jobs.FileRole
-		var object aws.S3Object
+		object := awsuser.UserS3DBObject{Bucket: bucket}
 		if err := fileRows.Scan(&fileID,
 			&jobID,
 			&role,
@@ -551,7 +558,7 @@ func (s *PostgresStore) addJobFilesToJobs(ctx context.Context, jobList []*jobs.J
 	return nil
 }
 
-func (s *PostgresStore) FindJobFileById(ctx context.Context,
+func (s *PostgresJobStore) FindJobFileById(ctx context.Context,
 	userID string,
 	jobFileID string) (*jobs.JobFile, error) {
 
@@ -570,7 +577,7 @@ func (s *PostgresStore) FindJobFileById(ctx context.Context,
 	var fileID string
 	var jobID string
 	var role jobs.FileRole
-	var object aws.S3Object
+	object := awsuser.UserS3DBObject{User: &users.User{ID: userID}}
 	if err := row.Scan(&fileID,
 		&jobID,
 		&role,
@@ -590,12 +597,13 @@ func (s *PostgresStore) FindJobFileById(ctx context.Context,
 	return file, nil
 }
 
-func InsertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job) error {
+func (s *PostgresJobStore) InsertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job) error {
 	if len(job.Files) == 0 {
 		return nil
 	}
 
-	bucket, err := s3db.InsertBucketTx(ctx, tx, job.Bucket)
+	bucket, err := awsdb.InsertBucketTx(ctx, tx, s.UserS3DB.Bucket)
+
 	if err != nil {
 		return fmt.Errorf("insert bucket: %w", err)
 	}
@@ -612,7 +620,7 @@ func InsertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job) error {
 			fileRoleID = FileRoleOutputID
 		}
 
-		err := s3db.InsertS3ObjectTx(ctx, tx, bucket, file.Object)
+		err := awsdb.InsertS3ObjectTx(ctx, tx, job.User, bucket, file.Object)
 
 		if err != nil {
 			return fmt.Errorf("insert object: %w", err)

@@ -14,7 +14,7 @@ import (
 
 type (
 	PostgresRunStore struct {
-		Store        *PostgresStore
+		Store        *PostgresJobStore
 		WorkerQueues map[jobs.JobType]*awsjobs.SQSJobQueue
 		//EmailQueue  jobs.MailQueue
 	}
@@ -46,7 +46,7 @@ const (
 	UpdateOutboxJobSql = `UPDATE jobs.outbox SET published_at = now(), updated_at = now() WHERE job_id = @job_id::uuid`
 )
 
-func NewPostgresRunStore(postgresStore *PostgresStore, workerQueues map[jobs.JobType]*awsjobs.SQSJobQueue) *PostgresRunStore {
+func NewPostgresRunStore(postgresStore *PostgresJobStore, workerQueues map[jobs.JobType]*awsjobs.SQSJobQueue) *PostgresRunStore {
 	return &PostgresRunStore{
 		Store:        postgresStore,
 		WorkerQueues: workerQueues,
@@ -77,7 +77,7 @@ func (s *PostgresRunStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) e
 	}
 
 	// if output job, insert the output files into the database
-	if err := InsertJobFiles(ctx, tx, job); err != nil {
+	if err := s.Store.InsertJobFiles(ctx, tx, job); err != nil {
 		return fmt.Errorf("insert job files: %w", err)
 	}
 
@@ -119,7 +119,6 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 			&job.Name,
 			&job.Type,
 			&job.Status,
-			&job.Bucket,
 			&job.CreatedAt,
 			&job.UpdatedAt); err != nil {
 			return fmt.Errorf("scan job: %w", err)
@@ -132,7 +131,7 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 		jobList = append(jobList, &job)
 	}
 
-	if err := s.Store.addJobFilesToJobs(ctx, jobList); err != nil {
+	if err := s.Store.addJobFilesToJobs(ctx, tx, jobList); err != nil {
 		return fmt.Errorf("add job files to jobs: %w", err)
 	}
 
