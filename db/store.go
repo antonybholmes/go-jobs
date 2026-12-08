@@ -74,6 +74,15 @@ const (
 	UserDeleteJobSql = `UPDATE jobs.jobs SET deleted_at = NOW()
 		WHERE id = @id::uuid AND user_id = @user_id::uuid`
 
+	UserDeleteJobsSql = `UPDATE jobs.jobs SET deleted_at = NOW()
+		WHERE user_id = @user_id::uuid AND id = ANY(@ids::uuid[])`
+
+	DeleteJobSql = `UPDATE jobs.jobs SET deleted_at = NOW()
+		WHERE id = @id::uuid`
+
+	DeleteJobsSql = `UPDATE jobs.jobs SET deleted_at = NOW()
+		WHERE id = ANY(@ids::uuid[])`
+
 	InsertOutboxJobSql = `INSERT INTO jobs.outbox
 		(job_id)
 		VALUES 
@@ -138,12 +147,10 @@ const (
 			j.name,
 			jt.name as type, 
 			js.name as status,
-			b.name as bucket,
 			j.created_at,
 			j.updated_at
 		FROM jobs.jobs j
 		JOIN users u ON j.user_id = u.id
-		JOIN s3.buckets b ON j.bucket_id = b.id
 		JOIN jobs.statuses js ON j.status_id = js.id
 		JOIN jobs.types jt ON j.type_id = jt.id
 		WHERE 
@@ -360,7 +367,7 @@ func (s *PostgresJobStore) CountJobs(ctx context.Context,
 	return stats, nil
 }
 
-func (s *PostgresJobStore) DeleteJob(ctx context.Context, userID, jobID string) error {
+func (s *PostgresJobStore) UserDeleteJob(ctx context.Context, userID, jobID string) error {
 	_, err := s.UserS3DB.Pool.Exec(ctx, UserDeleteJobSql,
 		pgx.NamedArgs{
 			"user_id": userID,
@@ -369,6 +376,45 @@ func (s *PostgresJobStore) DeleteJob(ctx context.Context, userID, jobID string) 
 	if err != nil {
 		return fmt.Errorf("delete job: %w", err)
 	}
+	return nil
+}
+
+func (s *PostgresJobStore) UserDeleteJobs(ctx context.Context, userID string, jobIDs []string) error {
+	_, err := s.UserS3DB.Pool.Exec(ctx, UserDeleteJobsSql,
+		pgx.NamedArgs{
+			"user_id": userID,
+			"ids":     jobIDs,
+		})
+
+	if err != nil {
+		return fmt.Errorf("delete jobs: %w", err)
+	}
+
+	return nil
+}
+
+func (s *PostgresJobStore) DeleteJob(ctx context.Context, jobID string) error {
+	_, err := s.UserS3DB.Pool.Exec(ctx, DeleteJobSql,
+		pgx.NamedArgs{
+			"id": jobID,
+		})
+	if err != nil {
+		return fmt.Errorf("delete job: %w", err)
+	}
+	return nil
+}
+
+func (s *PostgresJobStore) DeleteJobs(ctx context.Context, jobIDs []string) error {
+	_, err := s.UserS3DB.Pool.Exec(ctx, DeleteJobsSql,
+		pgx.NamedArgs{
+
+			"ids": jobIDs,
+		})
+
+	if err != nil {
+		return fmt.Errorf("delete jobs: %w", err)
+	}
+
 	return nil
 }
 

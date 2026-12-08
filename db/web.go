@@ -21,6 +21,8 @@ type (
 		JobFileOneHourPresignedUrl(ctx context.Context, userID string, jobFileID string) (*web.SignedURL, error)
 		SearchJobs(ctx context.Context, userID string, jobTypes []string, page *sysdb.RecordPage) ([]*jobs.Job, error)
 		SearchAllJobs(ctx context.Context, jobTypes []string, page *sysdb.RecordPage) ([]*jobs.Job, error)
+		UserDeleteJob(ctx context.Context, userID string, jobID string) error
+		UserDeleteJobs(ctx context.Context, userID string, jobIDs []string) error
 	}
 )
 
@@ -78,4 +80,12 @@ func (s *PostgresWebStore) SearchAllJobs(ctx context.Context, jobTypes []string,
 	}
 
 	return results, nil
+}
+
+func (s *PostgresWebStore) UserDeleteJob(ctx context.Context, userID string, jobID string) error {
+	return s.Store.UserDeleteJob(ctx, userID, jobID)
+}
+
+func (s *PostgresWebStore) UserDeleteJobs(ctx context.Context, userID string, jobIDs []string) error {
+	return s.Store.UserDeleteJobs(ctx, userID, jobIDs)
 }
