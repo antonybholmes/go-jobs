@@ -10,6 +10,7 @@ import (
 	"github.com/antonybholmes/go-sys/log"
 	"github.com/antonybholmes/go-users"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type (
@@ -53,12 +54,16 @@ func NewPostgresRunStore(postgresStore *PostgresJobStore, workerQueues map[jobs.
 	}
 }
 
+func (s *PostgresRunStore) Pool() *pgxpool.Pool {
+	return s.Store.Pool()
+}
+
 // UpdateJobStatus updates the job status and inserts any associated job files.
 // When using job pointers, the job id should remain the same since this is
 // the identifier used to update the existing job record.
 func (s *PostgresRunStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) error {
 
-	tx, err := s.Store.UserS3DB.Pool.Begin(ctx)
+	tx, err := s.Pool().Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
@@ -89,7 +94,7 @@ func (s *PostgresRunStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) e
 
 // FlushJobs processes jobs from the outbox, sends them to the job queue, and deletes them from the outbox.
 func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
-	tx, err := s.Store.UserS3DB.Pool.Begin(ctx)
+	tx, err := s.Pool().Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin outbox transaction: %w", err)
 	}
@@ -97,7 +102,7 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 
 	jobList := make([]*jobs.Job, 0)
 
-	rows, err := s.Store.UserS3DB.Pool.Query(ctx,
+	rows, err := s.Pool().Query(ctx,
 		ListOutboxJobsSql,
 		pgx.NamedArgs{
 			"limit": 100,

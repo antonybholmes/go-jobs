@@ -171,7 +171,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 		return err
 	}
 
-	userFile := userfiles.NewUserFile(job.User.ID, zipFilename, fileSizeBytes, nil)
+	userFile := userfiles.NewUserFile(job.User, zipFilename, fileSizeBytes, nil)
 
 	outputObject, err := awsusers.NewS3Object(userFile, zipKey)
 	if err != nil {

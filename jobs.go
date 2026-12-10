@@ -19,7 +19,7 @@ type (
 
 	JobFile struct {
 		sysdb.UUIDEntity
-		S3Object *aws.UserS3Object   `json:"object,omitempty"`
+		S3Object *aws.UserS3Object   `json:"s3Object,omitempty"`
 		File     *userfiles.UserFile `json:"file"`
 		Role     FileRole            `json:"role"`
 	}

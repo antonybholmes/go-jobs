@@ -58,15 +58,13 @@ func (c *SubmitJobConsumer) ConsumeJobs(ctx context.Context) error {
 	consumer.Consume(ctx, func(ctx context.Context, job *jobs.Job) error {
 		// Process the job here
 
-		log.Debug().Msgf("Processing submit job: job ID: %v, status: %v, type: %v, number of files: %v", job.ID, job.Status, job.Type, len(job.Files))
-
-		// we must add keys to each job file and enforce their structure
 		for _, file := range job.Files {
 			if file.S3Object == nil {
 				return fmt.Errorf("no S3 object associated with job file")
 			}
 
-			file.S3Object.Key = awsjobs.MakeS3JobFileInputKey(job, file)
+			// we must add keys to each job file and enforce their structure
+			//file.S3Object.Key = awsjobs.MakeS3JobFileInputKey(job, file)
 
 			log.Debug().Msgf("Setting S3 key for job file: %v", file.S3Object.Key)
 		}
@@ -106,7 +104,7 @@ func (c *RunJobConsumer) ConsumeJobs(ctx context.Context, handler local.JobFunc)
 		// Process the job here
 
 		log.Debug().Msgf("Processing job: job ID: %v, status: %v, type: %v", job.ID, job.Status, job.Type)
-
+		log.Debug().Msgf("Processing job files: %v, length: %v", job.Files, len(job.Files))
 		return c.processor.ProcessFile(ctx, job, handler)
 	})
 

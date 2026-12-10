@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"time"
 	"uuid"
 
 	"github.com/antonybholmes/go-jobs"
@@ -15,6 +16,7 @@ import (
 	awsdb "github.com/antonybholmes/go-users/db/aws"
 	userfiles "github.com/antonybholmes/go-users/files"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type (
@@ -63,9 +65,9 @@ const (
 
 	// If job already exists, update its status.
 	InsertJobSql = `INSERT INTO jobs.jobs
-		(id, user_id, name, type_id, status_id, created_at, updated_at)
+		(id, user_id, name, type_id, status_id, client_ip, user_agent, created_at, updated_at)
 		VALUES 
-		(@id::uuid, @user_id::uuid, @name, @type_id, @status_id, @created_at, @updated_at)
+		(@id::uuid, @user_id::uuid, @name, @type_id, @status_id, @client_ip, @user_agent, @created_at, @updated_at)
 		ON CONFLICT (id) 
 		DO UPDATE SET
 			status_id = EXCLUDED.status_id,
@@ -166,19 +168,25 @@ const (
 		LIMIT @limit OFFSET @offset`
 
 	ListJobFilesSql = `SELECT
-			jf.id as file_id,
+			jf.id as job_file_id,
 			jf.job_id,
 			fr.name as role,
-			jf.created_at,
-			jf.updated_at,
+			jf.created_at as job_file_created_at,
+			jf.updated_at as job_file_updated_at,
+			f.id as file_id,
+			f.user_id as file_user_id,
 			f.filename,
-			f.content_type,
+			fc.name as file_content_type,
 			f.size_bytes,
-			f.created_at,
-			f.updated_at,
-			s3.id as object_id
+			f.created_at as file_created_at,
+			f.updated_at as file_updated_at,
+			s3.id as object_id,
+			s3.object_key,
+			s3.created_at as s3_created_at,
+			s3.updated_at as s3_updated_at
 		FROM jobs.files AS jf
 		JOIN files.files f ON jf.file_id = f.id
+		JOIN files.content_types fc ON f.content_type_id = fc.id
 		JOIN s3.objects s3 ON f.id = s3.file_id
 		JOIN jobs.file_roles AS fr ON jf.file_role_id = fr.id
 		WHERE 
@@ -186,19 +194,25 @@ const (
 
 	// Must be a valid job file ID and belong to the specified user.
 	JobFileSql = `SELECT
-				jf.id as file_id,
+				jf.id as job_file_id,
 				jf.job_id,
 				fr.name as role,
-				jf.created_at,
-				jf.updated_at,
+				jf.created_at as job_file_created_at,
+				jf.updated_at as job_file_updated_at,
+				f.id as file_id,
+				f.user_id as file_user_id,
 				f.filename,
-				f.content_type,
+				fc.name as file_content_type,
 				f.size_bytes,
-				f.created_at,
-				f.updated_at,
-				s3.id as object_id
+				f.created_at as file_created_at,
+				f.updated_at as file_updated_at,
+				s3.id as object_id,
+				s3.object_key,
+				s3.created_at as s3_created_at,
+				s3.updated_at as s3_updated_at
 		FROM jobs.files AS jf
 		JOIN files.files f ON jf.file_id = f.id
+		JOIN files.content_types fc ON f.content_type_id = fc.id
 		JOIN s3.objects s3 ON f.id = s3.file_id
 		JOIN jobs.jobs j ON jf.job_id = j.id
 		JOIN jobs.file_roles AS fr ON jf.file_role_id = fr.id
@@ -254,6 +268,10 @@ func NewPostgresStore(db *awsdb.UserS3DBStore) *PostgresJobStore {
 	}
 }
 
+func (s *PostgresJobStore) Pool() *pgxpool.Pool {
+	return s.UserS3DB.Pool()
+}
+
 // SetMaxAgeDays sets the maximum age of jobs and files to be considered.
 // A negative value disables the filter.
 func (s *PostgresJobStore) SetMaxAgeDays(maxAgeDays int) *PostgresJobStore {
@@ -263,7 +281,7 @@ func (s *PostgresJobStore) SetMaxAgeDays(maxAgeDays int) *PostgresJobStore {
 
 func (s *PostgresJobStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 
-	tx, err := s.UserS3DB.Pool.Begin(ctx)
+	tx, err := s.UserS3DB.Pool().Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin job transaction: %w", err)
 	}
@@ -288,9 +306,11 @@ func (s *PostgresJobStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 		sql = InsertJobSql
 
 		// Insertions need extra fields for new jobs
-		args["user_id"] = job.User
+		args["user_id"] = job.User.ID
 		args["name"] = job.Name
 		args["type_id"] = typeID
+		args["client_ip"] = job.ClientIP
+		args["user_agent"] = job.UserAgent
 		args["created_at"] = job.CreatedAt
 		args["updated_at"] = job.UpdatedAt
 	} else {
@@ -357,7 +377,7 @@ func (s *PostgresJobStore) CountJobs(ctx context.Context,
 
 	var count int
 
-	if err := s.UserS3DB.Pool.QueryRow(ctx, CountUserJobsSql, params).Scan(&count); err != nil {
+	if err := s.UserS3DB.Pool().QueryRow(ctx, CountUserJobsSql, params).Scan(&count); err != nil {
 		return nil, fmt.Errorf("count jobs: %w", err)
 	}
 
@@ -368,8 +388,8 @@ func (s *PostgresJobStore) CountJobs(ctx context.Context,
 	return stats, nil
 }
 
-func (s *PostgresJobStore) UserDeleteJob(ctx context.Context, userID, jobID string) error {
-	_, err := s.UserS3DB.Pool.Exec(ctx, UserDeleteJobSql,
+func (s *PostgresJobStore) UserDeleteJob(ctx context.Context, userID, jobID uuid.UUID) error {
+	_, err := s.Pool().Exec(ctx, UserDeleteJobSql,
 		pgx.NamedArgs{
 			"user_id": userID,
 			"id":      jobID,
@@ -380,8 +400,8 @@ func (s *PostgresJobStore) UserDeleteJob(ctx context.Context, userID, jobID stri
 	return nil
 }
 
-func (s *PostgresJobStore) UserDeleteJobs(ctx context.Context, userID string, jobIDs []string) error {
-	_, err := s.UserS3DB.Pool.Exec(ctx, UserDeleteJobsSql,
+func (s *PostgresJobStore) UserDeleteJobs(ctx context.Context, userID uuid.UUID, jobIDs []uuid.UUID) error {
+	_, err := s.Pool().Exec(ctx, UserDeleteJobsSql,
 		pgx.NamedArgs{
 			"user_id": userID,
 			"ids":     jobIDs,
@@ -394,8 +414,8 @@ func (s *PostgresJobStore) UserDeleteJobs(ctx context.Context, userID string, jo
 	return nil
 }
 
-func (s *PostgresJobStore) DeleteJob(ctx context.Context, jobID string) error {
-	_, err := s.UserS3DB.Pool.Exec(ctx, DeleteJobSql,
+func (s *PostgresJobStore) DeleteJob(ctx context.Context, jobID uuid.UUID) error {
+	_, err := s.Pool().Exec(ctx, DeleteJobSql,
 		pgx.NamedArgs{
 			"id": jobID,
 		})
@@ -405,8 +425,8 @@ func (s *PostgresJobStore) DeleteJob(ctx context.Context, jobID string) error {
 	return nil
 }
 
-func (s *PostgresJobStore) DeleteJobs(ctx context.Context, jobIDs []string) error {
-	_, err := s.UserS3DB.Pool.Exec(ctx, DeleteJobsSql,
+func (s *PostgresJobStore) DeleteJobs(ctx context.Context, jobIDs []uuid.UUID) error {
+	_, err := s.Pool().Exec(ctx, DeleteJobsSql,
 		pgx.NamedArgs{
 
 			"ids": jobIDs,
@@ -423,7 +443,7 @@ func (s *PostgresJobStore) DeleteJobs(ctx context.Context, jobIDs []string) erro
 // Page size will be clamped to the range [1, PageSize].
 // Page numbers start at 1.
 func (s *PostgresJobStore) SearchJobs(ctx context.Context,
-	userID string,
+	userID uuid.UUID,
 	jobTypes []string,
 	page *sysdb.RecordPage) (*JobSearchResult, error) {
 
@@ -494,7 +514,7 @@ func (s *PostgresJobStore) countJobs(ctx context.Context,
 	params pgx.NamedArgs,
 	page *sysdb.RecordPage) (*sysdb.RecordStats, error) {
 	var count int
-	if err := s.UserS3DB.Pool.QueryRow(ctx, sql, params).Scan(&count); err != nil {
+	if err := s.Pool().QueryRow(ctx, sql, params).Scan(&count); err != nil {
 		return nil, fmt.Errorf("count jobs: %w", err)
 	}
 
@@ -516,7 +536,7 @@ func (s *PostgresJobStore) searchJobs(ctx context.Context,
 		params["types"] = jobTypes
 	}
 
-	txRun := sysdb.NewTxRun(s.UserS3DB.Pool)
+	txRun := sysdb.NewTxRun(s.Pool())
 
 	jobList := make([]*jobs.Job, 0)
 
@@ -604,30 +624,44 @@ func (s *PostgresJobStore) addJobFilesToJobs(ctx context.Context, tx pgx.Tx, job
 
 		// S3 object ID may be NULL for files without an S3 object.
 		var s3ObjectID *uuid.UUID
+		var s3ObjectKey *string
+		var s3CreatedAt *time.Time
+		var s3UpdatedAt *time.Time
 
-		jobFile := jobs.JobFile{File: &userfiles.UserFile{}}
+		file := userfiles.UserFile{User: &users.User{}}
+
+		jobFile := jobs.JobFile{}
 
 		if err := fileRows.Scan(&jobFile.ID,
 			&jobID,
 			&jobFile.Role,
 			&jobFile.CreatedAt,
 			&jobFile.UpdatedAt,
-			&jobFile.File.ID,
-			&jobFile.File.Filename,
-			&jobFile.File.ContentType,
-			&jobFile.File.Size,
-			&jobFile.File.CreatedAt,
-			&jobFile.File.UpdatedAt,
+			&file.ID,
+			&file.User.ID,
+			&file.Filename,
+			&file.ContentType,
+			&file.Size,
+			&file.CreatedAt,
+			&file.UpdatedAt,
 			&s3ObjectID,
+			&s3ObjectKey,
+			&s3CreatedAt,
+			&s3UpdatedAt,
 		); err != nil {
 			return fmt.Errorf("scan job file: %w", err)
 		}
 
-		//file := jobs.NewJobFileFromRecord(fileID, role, &object)
+		// Attach file to job
+		jobFile.File = &file
 
 		// Don't set the S3 object if the id is set to the zero UUID.
 		if s3ObjectID != nil && *s3ObjectID != uuid.Nil() {
-			jobFile.S3Object = &awsuser.UserS3Object{ID: *s3ObjectID}
+			// Also attach file to s3 object
+			jobFile.S3Object = &awsuser.UserS3Object{ID: *s3ObjectID,
+				File:      &file,
+				Key:       *s3ObjectKey,
+				CreatedAt: *s3CreatedAt, UpdatedAt: *s3UpdatedAt}
 		}
 
 		jobMap[jobID].Files = append(jobMap[jobID].Files, &jobFile)
@@ -641,8 +675,8 @@ func (s *PostgresJobStore) addJobFilesToJobs(ctx context.Context, tx pgx.Tx, job
 }
 
 func (s *PostgresJobStore) FindJobFileById(ctx context.Context,
-	userID string,
-	jobFileID string) (*jobs.JobFile, error) {
+	userID uuid.UUID,
+	jobFileID uuid.UUID) (*jobs.JobFile, error) {
 
 	params := pgx.NamedArgs{
 		"id":      jobFileID,
@@ -652,7 +686,7 @@ func (s *PostgresJobStore) FindJobFileById(ctx context.Context,
 
 	log.Debug().Msgf("finding job file for user %s, file %s, query %s, params %v", userID, jobFileID, JobFileSql, params)
 
-	row := s.UserS3DB.Pool.QueryRow(ctx,
+	row := s.Pool().QueryRow(ctx,
 		JobFileSql,
 		params)
 
@@ -660,8 +694,13 @@ func (s *PostgresJobStore) FindJobFileById(ctx context.Context,
 
 	// S3 object ID may be NULL for files without an S3 object.
 	var s3ObjectID *uuid.UUID
+	var s3ObjectKey *string
+	var s3CreatedAt *time.Time
+	var s3UpdatedAt *time.Time
 
-	jobFile := jobs.JobFile{File: &userfiles.UserFile{}}
+	jobFile := jobs.JobFile{
+		File: &userfiles.UserFile{User: &users.User{}},
+	}
 
 	if err := row.Scan(&jobFile.ID,
 		&jobID,
@@ -669,18 +708,25 @@ func (s *PostgresJobStore) FindJobFileById(ctx context.Context,
 		&jobFile.CreatedAt,
 		&jobFile.UpdatedAt,
 		&jobFile.File.ID,
+		&jobFile.File.User.ID,
 		&jobFile.File.Filename,
 		&jobFile.File.ContentType,
 		&jobFile.File.Size,
 		&jobFile.File.CreatedAt,
 		&jobFile.File.UpdatedAt,
-		&s3ObjectID); err != nil {
+		&s3ObjectID,
+		&s3ObjectKey,
+		&s3CreatedAt,
+		&s3UpdatedAt); err != nil {
 
 		return nil, fmt.Errorf("find job file by id: %w", err)
 	}
 
 	if s3ObjectID != nil && *s3ObjectID != uuid.Nil() {
-		jobFile.S3Object = &awsuser.UserS3Object{ID: *s3ObjectID}
+		jobFile.S3Object = &awsuser.UserS3Object{ID: *s3ObjectID,
+			File:      jobFile.File,
+			Key:       *s3ObjectKey,
+			CreatedAt: *s3CreatedAt, UpdatedAt: *s3UpdatedAt}
 	}
 
 	return &jobFile, nil
@@ -691,15 +737,9 @@ func (s *PostgresJobStore) InsertJobFiles(ctx context.Context, tx pgx.Tx, job *j
 		return nil
 	}
 
-	bucket, err := awsdb.InsertBucketTx(ctx, tx, s.UserS3DB.Bucket)
-
-	if err != nil {
-		return fmt.Errorf("insert bucket: %w", err)
-	}
-
 	for _, jobFile := range job.Files {
 
-		log.Debug().Msgf("Inserting job file: %v", jobFile)
+		log.Debug().Msgf("Inserting job file: %v, file: %v", jobFile, jobFile.S3Object.File)
 
 		// Default to input for unknown file roles.
 		fileRoleID := FileRoleInputID
@@ -710,7 +750,11 @@ func (s *PostgresJobStore) InsertJobFiles(ctx context.Context, tx pgx.Tx, job *j
 		}
 
 		if jobFile.S3Object != nil {
-			err := awsdb.InsertS3ObjectTx(ctx, tx, bucket, jobFile.S3Object)
+			// The s3 object is inserted using the bucket
+			// defined in the s3db. it will ignore any bucket info
+			// already in the job. when the job file is reconstructed
+			// from the db, it will be correctly associated with its bucket
+			err := s.UserS3DB.InsertS3ObjectTx(ctx, tx, jobFile.S3Object)
 			if err != nil {
 				return fmt.Errorf("insert object: %w", err)
 			}
@@ -732,7 +776,7 @@ func (s *PostgresJobStore) InsertJobFiles(ctx context.Context, tx pgx.Tx, job *j
 			params["s3_object_id"] = jobFile.S3Object.ID
 		}
 
-		_, err = tx.Exec(ctx,
+		_, err := tx.Exec(ctx,
 			InsertJobFileSql,
 			params)
 

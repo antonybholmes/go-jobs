@@ -83,15 +83,23 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 		return nil, err
 	}
 
-	job := jobs.NewJob(jobUser.ID, name, h.jobType, c.ClientIP(), c.Request.UserAgent())
+	job := jobs.NewJob(jobUser.ID,
+		name,
+		h.jobType,
+		c.ClientIP(),
+		c.Request.UserAgent())
 
 	//files := make([]*jobs.JobFile, 0, 10)
 
 	for _, formFile := range formFiles {
 		key := awsjobs.MakeS3InputKey(job, formFile.Filename)
 
-		userFile := userfiles.NewUserFile(jobUser.ID, formFile.Filename, formFile.Size, formFile.Content)
+		log.Debug().Msgf("uploading file to job: job_id=%s filename=%s key=%s",
+			job.ID, formFile.Filename, key)
 
+		userFile := userfiles.NewUserFile(jobUser, formFile.Filename, formFile.Size, formFile.Content)
+
+		// Create an object with no bucket. Bucket is attached later by the job store.
 		object, err := awsusers.NewS3Object(userFile, key)
 		if err != nil {
 			return nil, err
@@ -101,6 +109,9 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 			jobs.FileRoleInput,
 			object,
 		)
+
+		log.Debug().Msgf("adding file to job: job_id=%s filename=%v",
+			job.ID, jobFile.S3Object.File)
 
 		// add file to job
 		job.Files = append(job.Files, jobFile)
