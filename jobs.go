@@ -8,6 +8,7 @@ import (
 	sysdb "github.com/antonybholmes/go-sys/db"
 	"github.com/antonybholmes/go-users"
 	"github.com/antonybholmes/go-users/aws"
+	userfiles "github.com/antonybholmes/go-users/files"
 )
 
 type (
@@ -18,27 +19,31 @@ type (
 
 	JobFile struct {
 		sysdb.UUIDEntity
-		Object *aws.UserS3DBObject `json:"object"`
-		Role   FileRole            `json:"role"`
+		S3Object *aws.UserS3Object   `json:"object,omitempty"`
+		File     *userfiles.UserFile `json:"file"`
+		Role     FileRole            `json:"role"`
 	}
 
 	// Job represents a unit of work to be processed.
 	Job struct {
-		User        *users.User `json:"user"`
-		ID          string      `json:"id"`
-		Name        string      `json:"name,omitempty"`
-		Type        JobType     `json:"type,omitempty"`
-		Description string      `json:"description,omitempty"`
-		Message     string      `json:"message,omitempty"`
+		sysdb.UUIDEntity
+		User *users.User `json:"user"`
+
+		//Email string `json:"email,omitempty"`
+
+		Type JobType `json:"type,omitempty"`
+
+		Message   string `json:"message,omitempty"`
+		ClientIP  string `json:"clientIP,omitempty"`
+		UserAgent string `json:"userAgent,omitempty"`
 
 		// The S3 bucket where job files are stored.
 		// This is not exposed in the JSON representation since users
 		// do not need to see the underlying storage details.
 		//Bucket    string     `json:"bucket,omitempty"`
-		Status    JobStatus  `json:"status,omitempty"`
-		CreatedAt time.Time  `json:"createdAt"`
-		UpdatedAt time.Time  `json:"updatedAt"`
-		Files     []*JobFile `json:"files,omitempty"`
+		Status JobStatus `json:"status,omitempty"`
+
+		Files []*JobFile `json:"files,omitempty"`
 	}
 
 	// MailQueue defines the interface for sending mail items to a queue
@@ -84,38 +89,29 @@ var (
 	nyLoc, _ = time.LoadLocation("America/New_York")
 )
 
-// Sanitize removes sensitive information from the job file, making it safe for public exposure.
-func (f *JobFile) Sanitize() *JobFile {
-	f.Object.Key = ""
-	return f
-}
-
-func NewJobFile(fileType FileRole, object *aws.UserS3DBObject) *JobFile {
+func NewJobFileFromS3Object(fileType FileRole, s3Object *aws.UserS3Object) *JobFile {
 	id := uuid.NewV7()
 
-	return NewJobFileFromRecord(id.String(), fileType, object)
-}
-
-// NewJobFileFromRecord creates a new JobFile instance from the given record details.
-func NewJobFileFromRecord(id string, fileType FileRole, object *aws.UserS3DBObject) *JobFile {
-
-	file := JobFile{
-		ID:     id,
-		Role:   fileType,
-		Object: object,
+	jobFile := JobFile{
+		ID:       id,
+		Role:     fileType,
+		File:     s3Object.File,
+		S3Object: s3Object,
 	}
 
-	return &file
+	return &jobFile
 }
 
-func NewJob(name string, user *users.User, jobType JobType) *Job {
+func NewJob(user uuid.UUID, name string, jobType JobType, clientIP string, userAgent string) *Job {
 	id := uuid.NewV7()
 
 	return &Job{
-		ID:        id.String(),
+		ID:        id,
 		Name:      name,
-		User:      user,
+		User:      &users.User{ID: user},
 		Type:      jobType,
+		ClientIP:  clientIP,
+		UserAgent: userAgent,
 		Status:    JobStatusSubmitted,
 		CreatedAt: time.Now().UTC(),
 		UpdatedAt: time.Now().UTC(),
@@ -184,18 +180,6 @@ func (j *Job) Copy() *Job {
 		newJob.Files[i] = &newFile
 	}
 	return &newJob
-}
-
-// Sanitize removes sensitive information from the job, making it safe for public exposure.
-// Operates in-place on the job and its files.
-func (j *Job) Sanitize() *Job {
-	j.User.Email = ""
-
-	for _, f := range j.Files {
-		f.Sanitize()
-	}
-
-	return j
 }
 
 // ChangeStatus creates a copy of the job with the specified status.

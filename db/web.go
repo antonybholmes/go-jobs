@@ -58,11 +58,6 @@ func (s *PostgresWebStore) SearchJobs(ctx context.Context, userID string, jobTyp
 		return nil, fmt.Errorf("list jobs: %w", err)
 	}
 
-	// sanitize job files
-	for _, job := range results.Jobs {
-		job.Sanitize()
-	}
-
 	return results, nil
 }
 
@@ -72,11 +67,6 @@ func (s *PostgresWebStore) SearchAllJobs(ctx context.Context, jobTypes []string,
 
 	if err != nil {
 		return nil, fmt.Errorf("list jobs: %w", err)
-	}
-
-	// sanitize job files
-	for _, job := range results.Jobs {
-		job.Sanitize()
 	}
 
 	return results, nil

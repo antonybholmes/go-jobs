@@ -143,7 +143,7 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 		}
 
 		if err := workerQueue.SendJob(ctx, job); err != nil {
-			log.Error().Str("jobId", job.ID).Err(err).Msg("Failed to send job to queue")
+			log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
 			return err
 		}
 

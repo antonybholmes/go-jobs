@@ -1,6 +1,8 @@
 package aws
 
 import (
+	"fmt"
+
 	"github.com/antonybholmes/go-jobs"
 	"github.com/antonybholmes/go-web"
 	awssys "github.com/antonybholmes/go-web/aws"
@@ -21,5 +23,9 @@ func NewCloudFrontJobStore(cloudfrontStore *awssys.CloudFrontStore) *CloudFrontJ
 
 // Generate a presigned url for a job file valid for 1 hour
 func (s *CloudFrontJobStore) OneHourPresignedUrl(file *jobs.JobFile) (*web.SignedURL, error) {
-	return s.cloudfrontStore.OneHourPresignedURL(file.Object.Key)
+	if file.S3Object == nil {
+		return nil, fmt.Errorf("no S3 object associated with job file")
+	}
+
+	return s.cloudfrontStore.OneHourPresignedURL(file.S3Object.Key)
 }

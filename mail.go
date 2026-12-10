@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/antonybholmes/go-web"
 )
@@ -20,7 +21,7 @@ type (
 		Payload *Payload `json:"payload,omitempty"`
 		Job     *Job     `json:"job,omitempty"`
 		// Name of the user, if applicable.
-		UserID    string                   `json:"userId,omitempty"`
+		UserID    uuid.UUID                `json:"userId,omitempty"`
 		Name      string                   `json:"name,omitempty"`
 		To        string                   `json:"to"`
 		From      string                   `json:"from"`

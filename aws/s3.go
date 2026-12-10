@@ -25,16 +25,20 @@ func NewS3JobStore(s3ObjectStore *awsusers.S3ObjectStore) *S3JobStore {
 	}
 }
 
-func (s *S3JobStore) Upload(ctx context.Context, job *jobs.Job) error {
+func (s *S3JobStore) UploadJobFiles(ctx context.Context, job *jobs.Job) error {
 
 	if len(job.Files) == 0 {
 		return fmt.Errorf("no files associated with job")
 	}
 
 	for _, file := range job.Files {
-		log.Debug().Msgf("uploading file %s to S3 bucket %s", file.Object.Key, s.S3ObjectStore.S3Store.Bucket())
+		if file.S3Object == nil {
+			return fmt.Errorf("no S3 object associated with job file")
+		}
+
+		log.Debug().Msgf("uploading file %s to S3 bucket %s", file.S3Object.Key, s.S3ObjectStore.S3Store.Bucket())
 		if err := s.UploadFile(ctx, file); err != nil {
-			return fmt.Errorf("upload file %s to S3: %w", file.Object.Key, err)
+			return fmt.Errorf("upload file %s to S3: %w", file.S3Object.Key, err)
 		}
 	}
 
@@ -49,29 +53,33 @@ func (s *S3JobStore) UploadFiles(ctx context.Context, files []*jobs.JobFile) err
 
 	for _, file := range files {
 		if err := s.UploadFile(ctx, file); err != nil {
-			return fmt.Errorf("upload file %s to S3: %w", file.Object.Key, err)
+			return fmt.Errorf("upload file %s to S3: %w", file.S3Object.Key, err)
 		}
 	}
 
 	return nil
 }
 
-func (s *S3JobStore) UploadFile(ctx context.Context, file *jobs.JobFile) error {
+func (s *S3JobStore) UploadFile(ctx context.Context, jobFile *jobs.JobFile) error {
 
-	if file == nil {
+	if jobFile == nil {
 		return fmt.Errorf("no file provided")
 	}
 
-	if file.Object.Key == "" {
+	if jobFile.S3Object == nil {
+		return fmt.Errorf("no S3 object associated with job file")
+	}
+
+	if jobFile.S3Object.Key == "" {
 		return fmt.Errorf("file key is empty")
 	}
 
-	if file.Object.Content == nil {
+	if jobFile.S3Object.File.Content == nil {
 		return fmt.Errorf("file content is empty")
 	}
 
-	if err := s.S3ObjectStore.UploadObject(ctx, file.Object); err != nil {
-		return fmt.Errorf("upload file %s to S3: %w", file.Object.Key, err)
+	if err := s.S3ObjectStore.UploadObject(ctx, jobFile.S3Object); err != nil {
+		return fmt.Errorf("upload file %s to S3: %w", jobFile.S3Object.Key, err)
 	}
 
 	return nil
@@ -79,14 +87,14 @@ func (s *S3JobStore) UploadFile(ctx context.Context, file *jobs.JobFile) error {
 
 // ObjectReader returns an io.ReadCloser for reading the contents of a job file from S3. The caller is responsible for closing the reader.
 func (s *S3JobStore) ObjectReader(ctx context.Context, file *jobs.JobFile) (io.ReadCloser, error) {
-	return s.S3ObjectStore.ObjectReader(ctx, file.Object)
+	return s.S3ObjectStore.ObjectReader(ctx, file.S3Object.Key)
 }
 
 func (s *S3JobStore) DownloadFile(ctx context.Context,
 	file *jobs.JobFile,
 	filepath string) (string, error) {
 
-	return s.S3ObjectStore.DownloadFile(ctx, file.Object, filepath)
+	return s.S3ObjectStore.DownloadFile(ctx, file.S3Object.Key, filepath)
 }
 
 func MakeS3InputKey(job *jobs.Job, filename string) string {
@@ -94,7 +102,7 @@ func MakeS3InputKey(job *jobs.Job, filename string) string {
 }
 
 func MakeS3JobFileInputKey(job *jobs.Job, file *jobs.JobFile) string {
-	return path.Join(MakeS3JobKey(job), "inputs", file.Object.Name)
+	return path.Join(MakeS3JobKey(job), "inputs", file.S3Object.File.Name)
 }
 
 func MakeS3RandInputKey(job *jobs.Job, filename string) string {
@@ -114,7 +122,7 @@ func MakeS3OutputKey(job *jobs.Job, file string) string {
 }
 
 func MakeS3JobFileOutputKey(job *jobs.Job, file *jobs.JobFile) string {
-	return MakeS3OutputKey(job, file.Object.Name)
+	return MakeS3OutputKey(job, file.S3Object.File.Name)
 }
 
 // Files are given a unique identifier with a matching file extension.
@@ -128,5 +136,5 @@ func MakeS3JobFileRandOutputKey(job *jobs.Job, filename string) string {
 
 // The base key for a user's job in S3 storage. We store all files related to the job under this key.
 func MakeS3JobKey(job *jobs.Job) string {
-	return path.Join("users", job.User.ID, string(job.Type), job.ID)
+	return path.Join("users", job.User.ID.String(), string(job.Type), job.ID.String())
 }
