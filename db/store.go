@@ -277,8 +277,6 @@ func (s *PostgresJobStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) e
 
 	defer tx.Rollback(context.Background())
 
-	log.Debug().Msgf("Inserting job:  %s", InsertJobSql)
-
 	args := pgx.NamedArgs{
 		"id":     job.ID,
 		"status": job.Status,
