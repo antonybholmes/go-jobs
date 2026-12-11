@@ -1,4 +1,4 @@
-package local
+package handlers
 
 import (
 	"context"
@@ -22,21 +22,11 @@ import (
 )
 
 type (
-	JobFunc func(ctx context.Context,
-		job *jobs.Job,
-		inputFiles []*jobs.JobFile,
-		workDir string,
-		inputPaths []string) ([]string, error)
-
-	JobProcessor interface {
-		ProcessFile(ctx context.Context, job *jobs.Job, handler JobFunc) error
-	}
-
 	LocalFileJobProcessor struct {
 		s3ObjectStore   *userfiles.S3ObjectStore
 		s3JobStore      *awsjobs.S3JobStore
 		cloudFrontStore *awsweb.CloudFrontStore
-		dbStore         *dbjobs.PostgresWorkerStore
+		jobDBStore      *dbjobs.PostgresJobStore
 		EmailQueue      jobs.MailQueue
 		prefix          string
 		tmpDir          string
@@ -46,7 +36,7 @@ type (
 // Orchestrates getting files from s3, processing them locally, and uploading results back to s3
 func NewLocalFileJobProcessor(s3ObjectStore *userfiles.S3ObjectStore,
 	s3JobStore *awsjobs.S3JobStore,
-	dbStore *dbjobs.PostgresWorkerStore,
+	jobDBStore *dbjobs.PostgresJobStore,
 	cloudFrontStore *awsweb.CloudFrontStore,
 	emailQueue jobs.MailQueue,
 	prefix string,
@@ -57,7 +47,7 @@ func NewLocalFileJobProcessor(s3ObjectStore *userfiles.S3ObjectStore,
 		s3ObjectStore:   s3ObjectStore,
 		s3JobStore:      s3JobStore,
 		cloudFrontStore: cloudFrontStore,
-		dbStore:         dbStore,
+		jobDBStore:      jobDBStore,
 		EmailQueue:      emailQueue,
 		prefix:          prefix,
 		tmpDir:          tmpDir,
@@ -84,7 +74,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	// indicate we are now running
 	startedJob := job.Started()
 
-	if err := p.dbStore.UpdateJobStatus(ctx, startedJob); err != nil {
+	if err := p.jobDBStore.UpdateJobStatus(ctx, startedJob); err != nil {
 		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
 		return err
 	}
@@ -176,7 +166,13 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 		return err
 	}
 
-	userFile, err := userfiles.NewUserFile(job.User, zipFilename, "application/zip", fileSizeBytes, s3Object)
+	userFile, err := userfiles.NewUserFile(job.User,
+		zipFilename,
+		"application/zip",
+		fileSizeBytes,
+		userfiles.FileOriginGenerated,
+		s3Object)
+
 	if err != nil {
 		return err
 	}
@@ -209,7 +205,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	// 	return err
 	// }
 
-	if err := p.dbStore.UpdateJobStatus(ctx, completedJob); err != nil {
+	if err := p.jobDBStore.UpdateJobStatus(ctx, completedJob); err != nil {
 		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
 		return err
 	}
@@ -247,7 +243,7 @@ func (p *LocalFileJobProcessor) sendJobError(ctx context.Context, job *jobs.Job,
 	// 	return err
 	// }
 
-	if err := p.dbStore.UpdateJobStatus(ctx, errorJob); err != nil {
+	if err := p.jobDBStore.UpdateJobStatus(ctx, errorJob); err != nil {
 		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
 		return err
 	}

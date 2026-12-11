@@ -25,7 +25,7 @@ type (
 	// Job represents a unit of work to be processed.
 	Job struct {
 		sysdb.UUIDEntity
-		User *users.User `json:"user"`
+		User *users.User `json:"user,omitempty"`
 
 		//Email string `json:"email,omitempty"`
 
@@ -66,6 +66,7 @@ type (
 const (
 	JobTypeCrispr JobType = "crispr"
 	JobTypeTest   JobType = "test"
+	JobTypeXlsx   JobType = "xlsx"
 
 	FileRoleInput  FileRole = "input"
 	FileRoleOutput FileRole = "output"
@@ -100,11 +101,12 @@ func NewJobFile(file *userfiles.UserFile, fileType FileRole) *JobFile {
 	return &jobFile
 }
 
-func NewJob(user *users.User,
+func NewJob(
 	name string,
 	jobType JobType,
 	clientIP string,
-	userAgent string) *Job {
+	userAgent string,
+	user *users.User) *Job {
 	id := uuid.NewV7()
 
 	return &Job{

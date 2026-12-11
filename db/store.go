@@ -52,27 +52,25 @@ const (
 	CountUserJobsSql = `SELECT 
 			COUNT(j.id) 
 		FROM jobs.jobs j
-		JOIN jobs.types jt ON j.type_id = jt.id
 		WHERE 
 			j.user_id = @user_id::uuid AND 
 			j.deleted_at IS NULL AND 
-			(@types::text[] IS NULL OR jt.name = ANY(@types::text[]))`
+			(@types::text[] IS NULL OR j.type = ANY(@types::text[]))`
 
 	CountAllJobsSql = `SELECT 
 			COUNT(j.id) 
 		FROM jobs.jobs j
-		JOIN jobs.types jt ON j.type_id = jt.id
 		WHERE 
-			(@types::text[] IS NULL OR jt.name = ANY(@types::text[]))`
+			(@types::text[] IS NULL OR j.type = ANY(@types::text[]))`
 
 	// If job already exists, update its status.
 	InsertJobSql = `INSERT INTO jobs.jobs
-		(id, user_id, name, type_id, status_id, client_ip, user_agent, created_at, updated_at)
+		(id, user_id, name, type, status, client_ip, user_agent, created_at, updated_at)
 		VALUES 
-		(@id::uuid, @user_id::uuid, @name, @type_id, @status_id, @client_ip, @user_agent, @created_at, @updated_at)
+		(@id::uuid, @user_id::uuid, @name, @type, @status, @client_ip, @user_agent, @created_at, @updated_at)
 		ON CONFLICT (id) 
 		DO UPDATE SET
-			status_id = EXCLUDED.status_id,
+			status = EXCLUDED.status,
 			updated_at = NOW()`
 
 	// Soft delete a job for a specific user
@@ -95,27 +93,20 @@ const (
 		ON CONFLICT (job_id) DO NOTHING`
 
 	UpdateJobStatusSql = `UPDATE jobs.jobs SET 
-			status_id = @status_id, 
+			status = @status, 
 			updated_at = NOW() 
 		WHERE id = @id::uuid`
 
-	// Inserting job files associated with a job. If they exist, do nothing
-	// InsertJobFilesSql = `INSERT INTO jobs.files
-	// 	(id, job_id, file_role_id, object_key, filename, content_type, size_bytes)
-	// 	VALUES
-	// 	(@id::uuid, @job_id::uuid, @file_role_id, @object_key, @filename, @content_type, @size_bytes)
-	// 	ON CONFLICT (id) DO NOTHING`
-
 	InsertJobFileSql = `INSERT INTO jobs.files 
-		(job_id, file_role_id, file_id, s3_object_id)
+		(job_id, role, file_id)
 		VALUES 
-		(@job_id::uuid, @file_role_id, @file_id::uuid, @s3_object_id::uuid)
-		ON CONFLICT (job_id, file_role_id, file_id, s3_object_id) DO UPDATE SET updated_at = NOW()`
+		(@job_id::uuid, @role, @file_id::uuid)
+		ON CONFLICT (job_id, role, file_id) DO UPDATE SET updated_at = NOW()`
 
 	SelectJobUserInfoSql = `SELECT 
 		user_id, 
-		name as type
-		FROM jobs.jobs JOIN jobs.types ON jobs.type_id = jobs.types.id 
+		type
+		FROM jobs.jobs
 		WHERE jobs.id = @id::uuid`
 
 	// Search jobs for a specific user with optional filters for job types and age.
@@ -124,24 +115,22 @@ const (
 			j.id, 
 			u.id as user_id, 
 			j.name,
-			jt.name as type, 
-			js.name as status,
+			j.type, 
+			j.status,
 			j.created_at,
 			j.updated_at
 		FROM jobs.jobs j
 		JOIN users u ON j.user_id = u.id
-		JOIN jobs.statuses js ON j.status_id = js.id
-		JOIN jobs.types jt ON j.type_id = jt.id
 		WHERE 
 			j.user_id = @user_id::uuid AND 
 			j.deleted_at IS NULL AND 
-			(@types::text[] IS NULL OR jt.name = ANY(@types::text[])) AND
+			(@types::text[] IS NULL OR j.type = ANY(@types::text[])) AND
 			-- no older than 30 days
 			(@max_age_days < 0 OR j.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))
 		ORDER BY
 			-- order by creation date and status e.g. submitted, dispatched, running, completed, failed
 			j.created_at DESC,
-			js.id DESC
+			j.status DESC
 		LIMIT @limit OFFSET @offset`
 
 	AdminSearchJobsSql = `SELECT 
@@ -150,36 +139,35 @@ const (
 			u.email as user_email,
 			u.name as user_name,
 			j.name,
-			jt.name as type, 
-			js.name as status,
+			j.type, 
+			j.status,
 			j.client_ip::text,
 			j.created_at,
 			j.updated_at
 		FROM jobs.jobs j
 		LEFT JOIN users u ON j.user_id = u.id
-		JOIN jobs.statuses js ON j.status_id = js.id
-		JOIN jobs.types jt ON j.type_id = jt.id
 		WHERE 
-			(@types::text[] IS NULL OR jt.name = ANY(@types::text[])) AND
+			(@types::text[] IS NULL OR j.type = ANY(@types::text[])) AND
 			-- no older than 30 days
 			(@max_age_days < 0 OR j.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))
 		ORDER BY
 			-- order by creation date and status e.g. submitted, dispatched, running, completed, failed
 			j.created_at DESC,
 			j.user_id DESC,
-			js.id DESC
+			j.status DESC
 		LIMIT @limit OFFSET @offset`
 
 	ListJobFilesSql = `SELECT
 			jf.id as job_file_id,
 			jf.job_id,
-			fr.name as role,
+			jf.role,
 			jf.created_at as job_file_created_at,
 			jf.updated_at as job_file_updated_at,
 			f.id as file_id,
 			f.user_id as file_user_id,
 			f.filename,
 			f.content_type,
+			f.origin as file_origin,
 			f.size_bytes,
 			f.created_at as file_created_at,
 			f.updated_at as file_updated_at,
@@ -189,8 +177,7 @@ const (
 			s3.updated_at as s3_updated_at
 		FROM jobs.files AS jf
 		JOIN files.files f ON jf.file_id = f.id
-		JOIN s3.objects s3 ON f.id = s3.file_id
-		JOIN jobs.file_roles AS fr ON jf.file_role_id = fr.id
+		LEFT JOIN s3.objects s3 ON f.id = s3.file_id
 		WHERE 
 			jf.job_id = ANY(@ids::uuid[])`
 
@@ -198,7 +185,7 @@ const (
 	JobFileSql = `SELECT
 				jf.id as job_file_id,
 				jf.job_id,
-				fr.name as role,
+				jf.role,
 				jf.created_at as job_file_created_at,
 				jf.updated_at as job_file_updated_at,
 				f.id as file_id,
@@ -216,44 +203,43 @@ const (
 		JOIN files.files f ON jf.file_id = f.id
 		JOIN s3.objects s3 ON f.id = s3.file_id
 		JOIN jobs.jobs j ON jf.job_id = j.id
-		JOIN jobs.file_roles AS fr ON jf.file_role_id = fr.id
 		WHERE 
 			jf.id = @id::uuid AND 
 			j.user_id = @user_id::uuid`
 
 	// Special, known job status IDs for the system
-	JobStatusSubmittedID  TypeID = 1
-	JobStatusDispatchedID TypeID = 2
-	JobStatusStartedID    TypeID = 3
-	JobStatusCompletedID  TypeID = 4
-	JobStatusFailedID     TypeID = 5
-	JobStatusCancelledID  TypeID = 6
+	// JobStatusSubmittedID  TypeID = 1
+	// JobStatusDispatchedID TypeID = 2
+	// JobStatusStartedID    TypeID = 3
+	// JobStatusCompletedID  TypeID = 4
+	// JobStatusFailedID     TypeID = 5
+	// JobStatusCancelledID  TypeID = 6
 
-	// Known file type IDs for the system
-	FileRoleInputID  TypeID = 1
-	FileRoleOutputID TypeID = 2
+	// // Known file type IDs for the system
+	// FileRoleInputID  TypeID = 1
+	// FileRoleOutputID TypeID = 2
 )
 
-var (
-	JobStatusMap = map[jobs.JobStatus]TypeID{
-		jobs.JobStatusSubmitted:  JobStatusSubmittedID,
-		jobs.JobStatusDispatched: JobStatusDispatchedID,
-		jobs.JobStatusStarted:    JobStatusStartedID,
-		jobs.JobStatusCompleted:  JobStatusCompletedID,
-		jobs.JobStatusError:      JobStatusFailedID,
-		jobs.JobStatusCancelled:  JobStatusCancelledID,
-	}
+// var (
+// 	// JobStatusMap = map[jobs.JobStatus]TypeID{
+// 	// 	jobs.JobStatusSubmitted:  JobStatusSubmittedID,
+// 	// 	jobs.JobStatusDispatched: JobStatusDispatchedID,
+// 	// 	jobs.JobStatusStarted:    JobStatusStartedID,
+// 	// 	jobs.JobStatusCompleted:  JobStatusCompletedID,
+// 	// 	jobs.JobStatusError:      JobStatusFailedID,
+// 	// 	jobs.JobStatusCancelled:  JobStatusCancelledID,
+// 	// }
 
-	JobTypeMap = map[jobs.JobType]TypeID{
-		jobs.JobTypeTest:   1,
-		jobs.JobTypeCrispr: 2,
-	}
+// 	// JobTypeMap = map[jobs.JobType]TypeID{
+// 	// 	jobs.JobTypeTest:   1,
+// 	// 	jobs.JobTypeCrispr: 2,
+// 	// }
 
-	FileRoleMap = map[jobs.FileRole]TypeID{
-		jobs.FileRoleInput:  FileRoleInputID,
-		jobs.FileRoleOutput: FileRoleOutputID,
-	}
-)
+// 	// FileRoleMap = map[jobs.FileRole]TypeID{
+// 	// 	jobs.FileRoleInput:  FileRoleInputID,
+// 	// 	jobs.FileRoleOutput: FileRoleOutputID,
+// 	// }
+// )
 
 func NewJobSearchResult(jobs []*jobs.Job, stats *sysdb.RecordStats) *JobSearchResult {
 	return &JobSearchResult{
@@ -280,7 +266,9 @@ func (s *PostgresJobStore) SetMaxAgeDays(maxAgeDays int) *PostgresJobStore {
 	return s
 }
 
-func (s *PostgresJobStore) InsertJob(ctx context.Context, job *jobs.Job) error {
+// Updates the job status, inserting the job if it has not been submitted yet.
+// If you update a job that has not been submitted yet, it will throw an error.
+func (s *PostgresJobStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) error {
 
 	tx, err := s.UserS3DB.Pool().Begin(ctx)
 	if err != nil {
@@ -292,8 +280,8 @@ func (s *PostgresJobStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 	log.Debug().Msgf("Inserting job:  %s", InsertJobSql)
 
 	args := pgx.NamedArgs{
-		"id":        job.ID,
-		"status_id": JobStatusMap[job.Status],
+		"id":     job.ID,
+		"status": job.Status,
 	}
 
 	var sql string
@@ -302,16 +290,11 @@ func (s *PostgresJobStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 	sql = UpdateJobStatusSql
 
 	if job.Status == jobs.JobStatusSubmitted {
-		typeID, ok := JobTypeMap[job.Type]
-		if !ok {
-			return fmt.Errorf("unknown job type: %s", job.Type)
-		}
-
 		sql = InsertJobSql
 
 		// Insertions need extra fields for new jobs
 		args["name"] = job.Name
-		args["type_id"] = typeID
+		args["type"] = job.Type
 		args["client_ip"] = job.ClientIP
 		args["user_agent"] = job.UserAgent
 		args["created_at"] = job.CreatedAt
@@ -658,14 +641,14 @@ func (s *PostgresJobStore) addJobFilesToJobs(ctx context.Context, tx pgx.Tx, job
 	for fileRows.Next() {
 
 		var jobID uuid.UUID
-
+		var userID *uuid.UUID
 		// S3 object ID may be NULL for files without an S3 object.
 		var s3ObjectID *uuid.UUID
 		var s3ObjectKey *string
 		var s3CreatedAt *time.Time
 		var s3UpdatedAt *time.Time
 
-		file := userfiles.UserFile{User: &users.User{}}
+		file := userfiles.UserFile{}
 
 		jobFile := jobs.JobFile{}
 
@@ -675,9 +658,10 @@ func (s *PostgresJobStore) addJobFilesToJobs(ctx context.Context, tx pgx.Tx, job
 			&jobFile.CreatedAt,
 			&jobFile.UpdatedAt,
 			&file.ID,
-			&file.User.ID,
+			&userID,
 			&file.Name,
 			&file.ContentType,
+			&file.Origin,
 			&file.Size,
 			&file.CreatedAt,
 			&file.UpdatedAt,
@@ -698,6 +682,10 @@ func (s *PostgresJobStore) addJobFilesToJobs(ctx context.Context, tx pgx.Tx, job
 		}
 
 		// Attach file to job
+		if userID != nil {
+			file.User = &users.User{ID: *userID}
+		}
+
 		jobFile.File = &file
 
 		jobMap[jobID].Files = append(jobMap[jobID].Files, &jobFile)
@@ -781,18 +769,6 @@ func (s *PostgresJobStore) InsertJobFiles(ctx context.Context,
 
 		log.Debug().Msgf("Inserting job file: %v, file: %v", jobFile, jobFile.File)
 
-		// Default to input for unknown file roles.
-		fileRoleID := FileRoleInputID
-
-		// If file appears to be an output file, use the output role.
-		if jobFile.Role == jobs.FileRoleOutput {
-			fileRoleID = FileRoleOutputID
-		}
-
-		if jobFile.File.S3Object == nil {
-			return fmt.Errorf("no S3 object associated with job file")
-		}
-
 		// The s3 object is inserted using the bucket
 		// defined in the s3db. it will ignore any bucket info
 		// already in the job. when the job file is reconstructed
@@ -802,20 +778,11 @@ func (s *PostgresJobStore) InsertJobFiles(ctx context.Context,
 			return fmt.Errorf("insert object: %w", err)
 		}
 
-		// link s3 object to job file in the database
-		if jobFile.File.S3Object != nil {
-			log.Debug().Msgf("Linking S3 object to job file: %v", jobFile.File.S3Object.ID)
-		}
-
 		params := pgx.NamedArgs{
-			"job_id":       job.ID,
-			"file_role_id": fileRoleID,
-			"file_id":      jobFile.File.ID,
-			"s3_object_id": nil,
-		}
-
-		if jobFile.File.S3Object != nil {
-			params["s3_object_id"] = jobFile.File.S3Object.ID
+			"job_id":  job.ID,
+			"role":    jobFile.Role,
+			"file_id": jobFile.File.ID,
+			"origin":  jobFile.File.Origin,
 		}
 
 		_, err = tx.Exec(ctx,

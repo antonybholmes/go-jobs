@@ -24,8 +24,8 @@ type (
 		jobQueue   jobs.JobQueue
 		S3JobStore *aws.S3JobStore
 		form       *webforms.FormParser
-		jobType    jobs.JobType
 		bucket     *awsweb.S3Bucket
+		jobType    jobs.JobType
 	}
 )
 
@@ -83,11 +83,12 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 		return nil, err
 	}
 
-	job := jobs.NewJob(jobUser,
+	job := jobs.NewJob(
 		name,
 		h.jobType,
 		c.ClientIP(),
-		c.Request.UserAgent())
+		c.Request.UserAgent(),
+		jobUser)
 
 	//files := make([]*jobs.JobFile, 0, 10)
 
@@ -106,6 +107,7 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 		userFile, err := userfiles.NewUserFileFromReader(jobUser,
 			formFile.Filename,
 			formFile.Size,
+			userfiles.FileOriginUpload,
 			s3Object,
 			formFile.Content)
 		if err != nil {

@@ -15,7 +15,7 @@ import (
 
 type (
 	PostgresWebStore struct {
-		Store              *PostgresJobStore
+		JobDBStore         *PostgresJobStore
 		CloudFrontJobStore *awsjobs.CloudFrontJobStore
 	}
 
@@ -28,9 +28,9 @@ type (
 	}
 )
 
-func NewPostgresWebStore(store *PostgresJobStore, cloudFrontJobStore *awsjobs.CloudFrontJobStore) *PostgresWebStore {
+func NewPostgresWebStore(jobDBStore *PostgresJobStore, cloudFrontJobStore *awsjobs.CloudFrontJobStore) *PostgresWebStore {
 	return &PostgresWebStore{
-		Store:              store,
+		JobDBStore:         jobDBStore,
 		CloudFrontJobStore: cloudFrontJobStore,
 	}
 }
@@ -39,7 +39,7 @@ func (s *PostgresWebStore) JobFileOneHourPresignedUrl(ctx context.Context,
 	userID uuid.UUID,
 	jobFileID uuid.UUID) (*web.SignedURL, error) {
 
-	jobFile, err := s.Store.FindJobFileById(ctx, userID, jobFileID)
+	jobFile, err := s.JobDBStore.FindJobFileById(ctx, userID, jobFileID)
 	if err != nil {
 		return nil, fmt.Errorf("generate presigned URL: %w", err)
 	}
@@ -56,7 +56,7 @@ func (s *PostgresWebStore) JobFileOneHourPresignedUrl(ctx context.Context,
 
 func (s *PostgresWebStore) SearchJobs(ctx context.Context, userID uuid.UUID, jobTypes []string,
 	page *sysdb.RecordPage) (*JobSearchResult, error) {
-	results, err := s.Store.SearchJobs(ctx, userID, jobTypes, page)
+	results, err := s.JobDBStore.SearchJobs(ctx, userID, jobTypes, page)
 
 	if err != nil {
 		return nil, fmt.Errorf("list jobs: %w", err)
@@ -67,7 +67,7 @@ func (s *PostgresWebStore) SearchJobs(ctx context.Context, userID uuid.UUID, job
 
 func (s *PostgresWebStore) AdminSearchJobs(ctx context.Context, jobTypes []string,
 	page *sysdb.RecordPage) (*JobSearchResult, error) {
-	results, err := s.Store.AdminSearchJobs(ctx, jobTypes, page)
+	results, err := s.JobDBStore.AdminSearchJobs(ctx, jobTypes, page)
 
 	if err != nil {
 		return nil, fmt.Errorf("list jobs: %w", err)
@@ -77,9 +77,9 @@ func (s *PostgresWebStore) AdminSearchJobs(ctx context.Context, jobTypes []strin
 }
 
 func (s *PostgresWebStore) UserDeleteJob(ctx context.Context, userID uuid.UUID, jobID uuid.UUID) error {
-	return s.Store.UserDeleteJob(ctx, userID, jobID)
+	return s.JobDBStore.UserDeleteJob(ctx, userID, jobID)
 }
 
 func (s *PostgresWebStore) UserDeleteJobs(ctx context.Context, userID uuid.UUID, jobIDs []uuid.UUID) error {
-	return s.Store.UserDeleteJobs(ctx, userID, jobIDs)
+	return s.JobDBStore.UserDeleteJobs(ctx, userID, jobIDs)
 }

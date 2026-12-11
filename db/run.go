@@ -30,15 +30,13 @@ const (
 			u.email,
 			u.name as user_name,
 			j.name as job_name, 
-			jt.name as type, 
-			js.name as status,
+			j.type, 
+			j.status,
 			j.created_at,
 			j.updated_at
 		FROM jobs.jobs j
 		JOIN users u ON j.user_id = u.id
 		JOIN jobs.outbox o ON j.id = o.job_id
-		JOIN jobs.statuses js ON j.status_id = js.id
-		JOIN jobs.types jt ON j.type_id = jt.id
 		WHERE o.published_at IS NULL
 		ORDER BY o.created_at DESC
 		LIMIT @limit`
@@ -74,8 +72,8 @@ func (s *PostgresRunStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) e
 	_, err = tx.Exec(ctx,
 		UpdateJobStatusSql,
 		pgx.NamedArgs{
-			"id":        job.ID,
-			"status_id": JobStatusMap[job.Status],
+			"id":     job.ID,
+			"status": job.Status,
 		})
 
 	if err != nil {
@@ -176,8 +174,8 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 		if _, err := tx.Exec(ctx,
 			UpdateJobStatusSql,
 			pgx.NamedArgs{
-				"id":        job.ID,
-				"status_id": JobStatusMap[jobs.JobStatusDispatched],
+				"id":     job.ID,
+				"status": jobs.JobStatusDispatched,
 			}); err != nil {
 			return fmt.Errorf("update job status to dispatched for job %s: %w", job.ID, err)
 		}

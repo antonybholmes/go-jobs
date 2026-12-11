@@ -3,9 +3,8 @@ package handlers
 import (
 	"context"
 
-	"github.com/antonybholmes/go-jobs/local"
-
 	dbjobs "github.com/antonybholmes/go-jobs/db"
+
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 
 	"github.com/antonybholmes/go-jobs"
@@ -22,11 +21,11 @@ type (
 		s3JobStore  *awsjobs.S3JobStore
 		runJobQueue *awsjobs.SQSJobQueue
 		emailQueue  jobs.MailQueue
-		dbStore     *dbjobs.PostgresJobStore
+		jobDBStore  *dbjobs.PostgresJobStore
 	}
 
 	RunJobConsumer struct {
-		processor   local.JobProcessor
+		processor   JobProcessor
 		sqsConsumer *awsweb.SQSConsumer
 	}
 )
@@ -35,7 +34,7 @@ func NewSubmitJobConsumer(sqsConsumer *awsweb.SQSConsumer,
 	sqsClient *sqs.Client,
 	s3Store *awsweb.S3Store,
 	s3JobStore *awsjobs.S3JobStore,
-	dbStore *dbjobs.PostgresJobStore,
+	jobDBStore *dbjobs.PostgresJobStore,
 	runJobQueue *awsjobs.SQSJobQueue,
 	emailQueue jobs.MailQueue,
 ) *SubmitJobConsumer {
@@ -46,7 +45,7 @@ func NewSubmitJobConsumer(sqsConsumer *awsweb.SQSConsumer,
 		s3Store:     s3Store,
 		s3JobStore:  s3JobStore,
 		emailQueue:  emailQueue,
-		dbStore:     dbStore,
+		jobDBStore:  jobDBStore,
 	}
 }
 
@@ -57,7 +56,7 @@ func (c *SubmitJobConsumer) ConsumeJobs(ctx context.Context) error {
 	consumer.Consume(ctx, func(ctx context.Context, job *jobs.Job) error {
 		// Process the job here
 
-		if err := c.dbStore.InsertJob(ctx, job); err != nil {
+		if err := c.jobDBStore.UpdateJobStatus(ctx, job); err != nil {
 			return err
 		}
 
@@ -76,7 +75,7 @@ func (c *SubmitJobConsumer) ConsumeJobs(ctx context.Context) error {
 
 func NewRunJobConsumer(
 	sqsConsumer *awsweb.SQSConsumer,
-	processor local.JobProcessor,
+	processor JobProcessor,
 ) *RunJobConsumer {
 	return &RunJobConsumer{
 		processor:   processor,
@@ -84,7 +83,7 @@ func NewRunJobConsumer(
 	}
 }
 
-func (c *RunJobConsumer) ConsumeJobs(ctx context.Context, handler local.JobFunc) error {
+func (c *RunJobConsumer) ConsumeJobs(ctx context.Context, handler JobFunc) error {
 
 	consumer := awsjobs.NewSQSJobConsumer(c.sqsConsumer)
 
