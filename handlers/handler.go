@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/antonybholmes/go-jobs/local"
 
@@ -57,17 +56,6 @@ func (c *SubmitJobConsumer) ConsumeJobs(ctx context.Context) error {
 
 	consumer.Consume(ctx, func(ctx context.Context, job *jobs.Job) error {
 		// Process the job here
-
-		for _, file := range job.Files {
-			if file.S3Object == nil {
-				return fmt.Errorf("no S3 object associated with job file")
-			}
-
-			// we must add keys to each job file and enforce their structure
-			//file.S3Object.Key = awsjobs.MakeS3JobFileInputKey(job, file)
-
-			log.Debug().Msgf("Setting S3 key for job file: %v", file.S3Object.Key)
-		}
 
 		if err := c.dbStore.InsertJob(ctx, job); err != nil {
 			return err

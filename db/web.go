@@ -44,7 +44,7 @@ func (s *PostgresWebStore) JobFileOneHourPresignedUrl(ctx context.Context,
 		return nil, fmt.Errorf("generate presigned URL: %w", err)
 	}
 
-	log.Debug().Msgf("generating presigned URL for job file %s, S3 object %s", jobFileID, file.S3Object.Key)
+	log.Debug().Msgf("generating presigned URL for job file %s, S3 object %s", jobFileID, file.File.S3Object.Key)
 
 	signedURL, err := s.CloudFrontJobStore.OneHourPresignedUrl(file)
 	if err != nil {

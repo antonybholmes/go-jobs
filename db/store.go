@@ -639,7 +639,7 @@ func (s *PostgresJobStore) addJobFilesToJobs(ctx context.Context, tx pgx.Tx, job
 			&jobFile.UpdatedAt,
 			&file.ID,
 			&file.User.ID,
-			&file.Filename,
+			&file.Name,
 			&file.ContentType,
 			&file.Size,
 			&file.CreatedAt,
@@ -652,17 +652,16 @@ func (s *PostgresJobStore) addJobFilesToJobs(ctx context.Context, tx pgx.Tx, job
 			return fmt.Errorf("scan job file: %w", err)
 		}
 
-		// Attach file to job
-		jobFile.File = &file
-
 		// Don't set the S3 object if the id is set to the zero UUID.
 		if s3ObjectID != nil && *s3ObjectID != uuid.Nil() {
 			// Also attach file to s3 object
-			jobFile.S3Object = &awsuser.UserS3Object{ID: *s3ObjectID,
-				File:      &file,
+			file.S3Object = &awsuser.UserS3Object{ID: *s3ObjectID,
 				Key:       *s3ObjectKey,
 				CreatedAt: *s3CreatedAt, UpdatedAt: *s3UpdatedAt}
 		}
+
+		// Attach file to job
+		jobFile.File = &file
 
 		jobMap[jobID].Files = append(jobMap[jobID].Files, &jobFile)
 	}
@@ -698,22 +697,22 @@ func (s *PostgresJobStore) FindJobFileById(ctx context.Context,
 	var s3CreatedAt *time.Time
 	var s3UpdatedAt *time.Time
 
-	jobFile := jobs.JobFile{
-		File: &userfiles.UserFile{User: &users.User{}},
-	}
+	file := userfiles.UserFile{User: &users.User{}}
+
+	jobFile := jobs.JobFile{}
 
 	if err := row.Scan(&jobFile.ID,
 		&jobID,
 		&jobFile.Role,
 		&jobFile.CreatedAt,
 		&jobFile.UpdatedAt,
-		&jobFile.File.ID,
-		&jobFile.File.User.ID,
-		&jobFile.File.Filename,
-		&jobFile.File.ContentType,
-		&jobFile.File.Size,
-		&jobFile.File.CreatedAt,
-		&jobFile.File.UpdatedAt,
+		&file.ID,
+		&file.User.ID,
+		&file.Name,
+		&file.ContentType,
+		&file.Size,
+		&file.CreatedAt,
+		&file.UpdatedAt,
 		&s3ObjectID,
 		&s3ObjectKey,
 		&s3CreatedAt,
@@ -723,23 +722,27 @@ func (s *PostgresJobStore) FindJobFileById(ctx context.Context,
 	}
 
 	if s3ObjectID != nil && *s3ObjectID != uuid.Nil() {
-		jobFile.S3Object = &awsuser.UserS3Object{ID: *s3ObjectID,
-			File:      jobFile.File,
+		file.S3Object = &awsuser.UserS3Object{ID: *s3ObjectID,
 			Key:       *s3ObjectKey,
 			CreatedAt: *s3CreatedAt, UpdatedAt: *s3UpdatedAt}
 	}
 
+	// Attach file to job
+	jobFile.File = &file
+
 	return &jobFile, nil
 }
 
-func (s *PostgresJobStore) InsertJobFiles(ctx context.Context, tx pgx.Tx, job *jobs.Job) error {
+func (s *PostgresJobStore) InsertJobFiles(ctx context.Context,
+	tx pgx.Tx,
+	job *jobs.Job) error {
 	if len(job.Files) == 0 {
 		return nil
 	}
 
 	for _, jobFile := range job.Files {
 
-		log.Debug().Msgf("Inserting job file: %v, file: %v", jobFile, jobFile.S3Object.File)
+		log.Debug().Msgf("Inserting job file: %v, file: %v", jobFile, jobFile.File)
 
 		// Default to input for unknown file roles.
 		fileRoleID := FileRoleInputID
@@ -749,20 +752,22 @@ func (s *PostgresJobStore) InsertJobFiles(ctx context.Context, tx pgx.Tx, job *j
 			fileRoleID = FileRoleOutputID
 		}
 
-		if jobFile.S3Object != nil {
-			// The s3 object is inserted using the bucket
-			// defined in the s3db. it will ignore any bucket info
-			// already in the job. when the job file is reconstructed
-			// from the db, it will be correctly associated with its bucket
-			err := s.UserS3DB.InsertS3ObjectTx(ctx, tx, jobFile.S3Object)
-			if err != nil {
-				return fmt.Errorf("insert object: %w", err)
-			}
+		if jobFile.File.S3Object == nil {
+			return fmt.Errorf("no S3 object associated with job file")
+		}
+
+		// The s3 object is inserted using the bucket
+		// defined in the s3db. it will ignore any bucket info
+		// already in the job. when the job file is reconstructed
+		// from the db, it will be correctly associated with its bucket
+		err := s.UserS3DB.InsertS3ObjectTx(ctx, tx, jobFile.File)
+		if err != nil {
+			return fmt.Errorf("insert object: %w", err)
 		}
 
 		// link s3 object to job file in the database
-		if jobFile.S3Object != nil {
-			log.Debug().Msgf("Linking S3 object to job file: %v", jobFile.S3Object.ID)
+		if jobFile.File.S3Object != nil {
+			log.Debug().Msgf("Linking S3 object to job file: %v", jobFile.File.S3Object.ID)
 		}
 
 		params := pgx.NamedArgs{
@@ -772,11 +777,11 @@ func (s *PostgresJobStore) InsertJobFiles(ctx context.Context, tx pgx.Tx, job *j
 			"s3_object_id": nil,
 		}
 
-		if jobFile.S3Object != nil {
-			params["s3_object_id"] = jobFile.S3Object.ID
+		if jobFile.File.S3Object != nil {
+			params["s3_object_id"] = jobFile.File.S3Object.ID
 		}
 
-		_, err := tx.Exec(ctx,
+		_, err = tx.Exec(ctx,
 			InsertJobFileSql,
 			params)
 

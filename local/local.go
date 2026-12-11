@@ -33,7 +33,7 @@ type (
 	}
 
 	LocalFileJobProcessor struct {
-		s3ObjectStore   *awsusers.S3ObjectStore
+		s3ObjectStore   *userfiles.S3ObjectStore
 		s3JobStore      *awsjobs.S3JobStore
 		cloudFrontStore *awsweb.CloudFrontStore
 		dbStore         *dbjobs.PostgresWorkerStore
@@ -44,7 +44,7 @@ type (
 )
 
 // Orchestrates getting files from s3, processing them locally, and uploading results back to s3
-func NewLocalFileJobProcessor(s3ObjectStore *awsusers.S3ObjectStore,
+func NewLocalFileJobProcessor(s3ObjectStore *userfiles.S3ObjectStore,
 	s3JobStore *awsjobs.S3JobStore,
 	dbStore *dbjobs.PostgresWorkerStore,
 	cloudFrontStore *awsweb.CloudFrontStore,
@@ -111,12 +111,12 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	localPaths := make([]string, len(jobInputFiles))
 
 	for i, jobFile := range jobInputFiles {
-		if jobFile.S3Object == nil {
+		if err := awsjobs.CheckJobFileS3Object(jobFile); err != nil {
 			return fmt.Errorf("no S3 object associated with job file")
 		}
 
-		log.Debug().Msgf("file %v %v", jobFile.ID, jobFile.S3Object.Key)
-		localPath := filepath.Join(localDir, filepath.Base(jobFile.S3Object.Key))
+		log.Debug().Msgf("file %v %v", jobFile.ID, jobFile.File.S3Object.Key)
+		localPath := filepath.Join(localDir, filepath.Base(jobFile.File.S3Object.Key))
 
 		_, err = p.s3JobStore.DownloadFile(ctx, jobFile, localPath)
 
@@ -171,16 +171,16 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 		return err
 	}
 
-	userFile := userfiles.NewUserFile(job.User, zipFilename, fileSizeBytes, nil)
-
-	outputObject, err := awsusers.NewS3Object(userFile, zipKey)
+	outputObject, err := awsusers.NewS3Object(zipKey)
 	if err != nil {
 		return err
 	}
 
+	userFile := userfiles.NewUserFile(job.User, zipFilename, fileSizeBytes, outputObject, nil)
+
 	log.Debug().Str("jobId", job.ID.String()).Str("file", zipKey).Int64("size", fileSizeBytes).Msg("Uploaded output zip to S3")
 
-	outputFile := jobs.NewJobFileFromS3Object(jobs.FileRoleOutput, outputObject)
+	outputFile := jobs.NewJobFileFromS3Object(jobs.FileRoleOutput, userFile)
 
 	//
 	// Make a new job with the output files and mark it as completed and
@@ -270,16 +270,16 @@ func MakeLocalDir(tmpDir string, job *jobs.Job) (string, error) {
 // Convert a job file to a local file path. The directory for this path
 // will be automatically created if it doesn't exist.
 func MakeLocalFilePath(tmpDir string, job *jobs.Job, jobFile *jobs.JobFile) (string, error) {
+	if err := awsjobs.CheckJobFileS3Object(jobFile); err != nil {
+		return "", err
+	}
+
 	dir, err := MakeLocalDir(tmpDir, job)
 	if err != nil {
 		return "", err
 	}
 
-	if jobFile.S3Object == nil {
-		return "", fmt.Errorf("no S3 object associated with job file")
-	}
-
-	path := filepath.Join(dir, filepath.Base(jobFile.S3Object.Key))
+	path := filepath.Join(dir, filepath.Base(jobFile.File.S3Object.Key))
 
 	return path, nil
 }

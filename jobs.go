@@ -7,7 +7,6 @@ import (
 
 	sysdb "github.com/antonybholmes/go-sys/db"
 	"github.com/antonybholmes/go-users"
-	"github.com/antonybholmes/go-users/aws"
 	userfiles "github.com/antonybholmes/go-users/files"
 )
 
@@ -19,9 +18,9 @@ type (
 
 	JobFile struct {
 		sysdb.UUIDEntity
-		S3Object *aws.UserS3Object   `json:"s3Object,omitempty"`
-		File     *userfiles.UserFile `json:"file"`
-		Role     FileRole            `json:"role"`
+		//S3Object *aws.UserS3Object   `json:"s3Object,omitempty"`
+		File *userfiles.UserFile `json:"file"`
+		Role FileRole            `json:"role"`
 	}
 
 	// Job represents a unit of work to be processed.
@@ -89,20 +88,24 @@ var (
 	nyLoc, _ = time.LoadLocation("America/New_York")
 )
 
-func NewJobFileFromS3Object(fileType FileRole, s3Object *aws.UserS3Object) *JobFile {
+func NewJobFileFromS3Object(fileType FileRole, file *userfiles.UserFile) *JobFile {
 	id := uuid.NewV7()
 
 	jobFile := JobFile{
-		ID:       id,
-		Role:     fileType,
-		File:     s3Object.File,
-		S3Object: s3Object,
+		ID:   id,
+		Role: fileType,
+		File: file,
+		//S3Object: file.S3Object,
 	}
 
 	return &jobFile
 }
 
-func NewJob(user uuid.UUID, name string, jobType JobType, clientIP string, userAgent string) *Job {
+func NewJob(user uuid.UUID,
+	name string,
+	jobType JobType,
+	clientIP string,
+	userAgent string) *Job {
 	id := uuid.NewV7()
 
 	return &Job{

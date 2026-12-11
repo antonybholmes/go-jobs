@@ -22,10 +22,10 @@ func NewCloudFrontJobStore(cloudfrontStore *awssys.CloudFrontStore) *CloudFrontJ
 }
 
 // Generate a presigned url for a job file valid for 1 hour
-func (s *CloudFrontJobStore) OneHourPresignedUrl(file *jobs.JobFile) (*web.SignedURL, error) {
-	if file.S3Object == nil {
-		return nil, fmt.Errorf("no S3 object associated with job file")
+func (s *CloudFrontJobStore) OneHourPresignedUrl(jobFile *jobs.JobFile) (*web.SignedURL, error) {
+	if err := CheckJobFileS3Object(jobFile); err != nil {
+		return nil, fmt.Errorf("no S3 object associated with job file: %w", err)
 	}
 
-	return s.cloudfrontStore.OneHourPresignedURL(file.S3Object.Key)
+	return s.cloudfrontStore.OneHourPresignedURL(jobFile.File.S3Object.Key)
 }
