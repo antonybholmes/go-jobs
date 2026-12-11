@@ -22,9 +22,11 @@ type (
 )
 
 const (
+	// We only run jobs with real users, so use an inner join to exclude jobs without a user.
+	// Jobs without users are anonymous and designed for short tasks which do not need to be run in the background.
 	ListOutboxJobsSql = `SELECT 
 			j.id, 
-			j.user_id, 
+			u.id as user_id, 
 			u.email,
 			u.name as user_name,
 			j.name as job_name, 

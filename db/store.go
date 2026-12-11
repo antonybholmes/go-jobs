@@ -10,7 +10,6 @@ import (
 	"github.com/antonybholmes/go-jobs"
 	sysdb "github.com/antonybholmes/go-sys/db"
 	"github.com/antonybholmes/go-sys/log"
-	basemath "github.com/antonybholmes/go-sys/math"
 	"github.com/antonybholmes/go-users"
 	awsuser "github.com/antonybholmes/go-users/aws"
 	awsdb "github.com/antonybholmes/go-users/db/aws"
@@ -39,6 +38,9 @@ type (
 		JobError(ctx context.Context, jobID string) error
 		//CountJobs(ctx context.Context, userID string, types []jobs.JobType, maxAgeDays int) (int, error)
 		SearchJobs(ctx context.Context, userID string, types []jobs.JobType, maxAgeDays int, page *sysdb.RecordPage) (*JobSearchResult, error)
+		AdminSearchJobs(ctx context.Context, types []jobs.JobType, maxAgeDays int, page *sysdb.RecordPage) (*JobSearchResult, error)
+		UserDeleteJob(ctx context.Context, userID string, jobID string) error
+		UserDeleteJobs(ctx context.Context, userID string, jobIDs []string) error
 	}
 )
 
@@ -120,8 +122,7 @@ const (
 	// This will exclude jobs that have been soft deleted.
 	SearchUserJobsSql = `SELECT 
 			j.id, 
-			j.user_id, 
-			u.email, 
+			u.id as user_id, 
 			j.name,
 			jt.name as type, 
 			js.name as status,
@@ -143,17 +144,19 @@ const (
 			js.id DESC
 		LIMIT @limit OFFSET @offset`
 
-	SearchAllJobsSql = `SELECT 
+	AdminSearchJobsSql = `SELECT 
 			j.id, 
-			j.user_id, 
-			u.email, 
+			u.id as user_id, 
+			u.email as user_email,
+			u.name as user_name,
 			j.name,
 			jt.name as type, 
 			js.name as status,
+			j.client_ip::text,
 			j.created_at,
 			j.updated_at
 		FROM jobs.jobs j
-		JOIN users u ON j.user_id = u.id
+		LEFT JOIN users u ON j.user_id = u.id
 		JOIN jobs.statuses js ON j.status_id = js.id
 		JOIN jobs.types jt ON j.type_id = jt.id
 		WHERE 
@@ -176,7 +179,7 @@ const (
 			f.id as file_id,
 			f.user_id as file_user_id,
 			f.filename,
-			fc.name as file_content_type,
+			f.content_type,
 			f.size_bytes,
 			f.created_at as file_created_at,
 			f.updated_at as file_updated_at,
@@ -186,7 +189,6 @@ const (
 			s3.updated_at as s3_updated_at
 		FROM jobs.files AS jf
 		JOIN files.files f ON jf.file_id = f.id
-		JOIN files.content_types fc ON f.content_type_id = fc.id
 		JOIN s3.objects s3 ON f.id = s3.file_id
 		JOIN jobs.file_roles AS fr ON jf.file_role_id = fr.id
 		WHERE 
@@ -202,7 +204,7 @@ const (
 				f.id as file_id,
 				f.user_id as file_user_id,
 				f.filename,
-				fc.name as file_content_type,
+				f.content_type,
 				f.size_bytes,
 				f.created_at as file_created_at,
 				f.updated_at as file_updated_at,
@@ -212,7 +214,6 @@ const (
 				s3.updated_at as s3_updated_at
 		FROM jobs.files AS jf
 		JOIN files.files f ON jf.file_id = f.id
-		JOIN files.content_types fc ON f.content_type_id = fc.id
 		JOIN s3.objects s3 ON f.id = s3.file_id
 		JOIN jobs.jobs j ON jf.job_id = j.id
 		JOIN jobs.file_roles AS fr ON jf.file_role_id = fr.id
@@ -297,6 +298,9 @@ func (s *PostgresJobStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 
 	var sql string
 
+	// We need only basic job info
+	sql = UpdateJobStatusSql
+
 	if job.Status == jobs.JobStatusSubmitted {
 		typeID, ok := JobTypeMap[job.Type]
 		if !ok {
@@ -306,16 +310,18 @@ func (s *PostgresJobStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 		sql = InsertJobSql
 
 		// Insertions need extra fields for new jobs
-		args["user_id"] = job.User.ID
 		args["name"] = job.Name
 		args["type_id"] = typeID
 		args["client_ip"] = job.ClientIP
 		args["user_agent"] = job.UserAgent
 		args["created_at"] = job.CreatedAt
 		args["updated_at"] = job.UpdatedAt
-	} else {
-		// We need only basic job info
-		sql = UpdateJobStatusSql
+		args["user_id"] = nil
+
+		// User ids are optional in jobs
+		if job.User != nil {
+			args["user_id"] = job.User.ID
+		}
 	}
 
 	log.Debug().Msgf("Inserting job with args: %v", args)
@@ -355,37 +361,6 @@ func (s *PostgresJobStore) InsertJob(ctx context.Context, job *jobs.Job) error {
 	}
 
 	return nil
-}
-
-// CountJobs returns the total number of jobs and pagination statistics for a given user.
-// Page size will be clamped to the range [1, PageSize].
-func (s *PostgresJobStore) CountJobs(ctx context.Context,
-	userID string,
-	jobTypes []string,
-	pageSize int) (*sysdb.RecordStats, error) {
-	// Must request at least one job per page and no more than PageSize.
-	pageSize = basemath.Clamp(pageSize, 1, sysdb.MaxPageSize)
-
-	params := pgx.NamedArgs{
-		"user_id":      userID,
-		"max_age_days": s.MaxAgeDays,
-	}
-
-	if len(jobTypes) > 0 {
-		params["types"] = jobTypes
-	}
-
-	var count int
-
-	if err := s.UserS3DB.Pool().QueryRow(ctx, CountUserJobsSql, params).Scan(&count); err != nil {
-		return nil, fmt.Errorf("count jobs: %w", err)
-	}
-
-	//pages := (count + pageSize - 1) / pageSize
-
-	stats := sysdb.NewRecordStats(count, pageSize)
-
-	return stats, nil
 }
 
 func (s *PostgresJobStore) UserDeleteJob(ctx context.Context, userID, jobID uuid.UUID) error {
@@ -473,10 +448,71 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 		"offset":       (page.Page - 1) * page.PageSize,
 	}
 
-	return s.searchJobs(ctx, SearchUserJobsSql, params, jobTypes, stats)
+	if len(jobTypes) > 0 {
+		params["types"] = jobTypes
+	}
+
+	txRun := sysdb.NewTxRun(s.Pool())
+
+	jobList := make([]*jobs.Job, 0)
+
+	if err := txRun.RunTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+
+		rows, err := tx.Query(ctx,
+			SearchUserJobsSql,
+			params,
+		)
+
+		if err != nil {
+			return fmt.Errorf("list jobs: %w, sql: %s", err, SearchUserJobsSql)
+		}
+		defer rows.Close()
+
+		//log.Debug().Msgf("listing jobs for user %s, page %v, query %s", params["user_id"], params["page"], sql)
+
+		for rows.Next() {
+
+			var job jobs.Job
+			var userID *uuid.UUID
+
+			if err := rows.Scan(&job.ID,
+				&userID,
+				&job.Name,
+				&job.Type,
+				&job.Status,
+				&job.CreatedAt,
+				&job.UpdatedAt); err != nil {
+				return fmt.Errorf("scan job: %w", err)
+			}
+
+			// Add the job user to the job if present
+			if userID != nil {
+				job.User = &users.User{
+					ID: *userID,
+				}
+			}
+
+			jobList = append(jobList, &job)
+		}
+
+		if err := rows.Err(); err != nil {
+			log.Debug().Msgf("error listing jobs: %v", err)
+			return fmt.Errorf("list jobs: %w", err)
+		}
+
+		// get all files for all jobs and allocate to each job
+
+		return s.addJobFilesToJobs(ctx, tx, jobList)
+	}); err != nil {
+		return nil, fmt.Errorf("search jobs tx: %w", err)
+	}
+
+	results := NewJobSearchResult(jobList, stats)
+
+	return results, nil
 }
 
-func (s *PostgresJobStore) SearchAllJobs(ctx context.Context,
+func (s *PostgresJobStore) AdminSearchJobs(ctx context.Context,
 	jobTypes []string,
 	page *sysdb.RecordPage) (*JobSearchResult, error) {
 
@@ -506,32 +542,6 @@ func (s *PostgresJobStore) SearchAllJobs(ctx context.Context,
 		"offset":       (page.Page - 1) * page.PageSize,
 	}
 
-	return s.searchJobs(ctx, SearchAllJobsSql, params, jobTypes, stats)
-}
-
-func (s *PostgresJobStore) countJobs(ctx context.Context,
-	sql string,
-	params pgx.NamedArgs,
-	page *sysdb.RecordPage) (*sysdb.RecordStats, error) {
-	var count int
-	if err := s.Pool().QueryRow(ctx, sql, params).Scan(&count); err != nil {
-		return nil, fmt.Errorf("count jobs: %w", err)
-	}
-
-	//pages := (count + pageSize - 1) / pageSize
-
-	stats := sysdb.NewRecordStats(count, page.PageSize)
-
-	return stats, nil
-
-}
-
-func (s *PostgresJobStore) searchJobs(ctx context.Context,
-	sql string,
-	params pgx.NamedArgs,
-	jobTypes []string,
-	stats *sysdb.RecordStats) (*JobSearchResult, error) {
-
 	if len(jobTypes) > 0 {
 		params["types"] = jobTypes
 	}
@@ -543,12 +553,12 @@ func (s *PostgresJobStore) searchJobs(ctx context.Context,
 	if err := txRun.RunTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 
 		rows, err := tx.Query(ctx,
-			sql,
+			AdminSearchJobsSql,
 			params,
 		)
 
 		if err != nil {
-			return fmt.Errorf("list jobs: %w, sql: %s", err, sql)
+			return fmt.Errorf("list jobs: %w, sql: %s", err, AdminSearchJobsSql)
 		}
 		defer rows.Close()
 
@@ -557,21 +567,31 @@ func (s *PostgresJobStore) searchJobs(ctx context.Context,
 		for rows.Next() {
 
 			var job jobs.Job
-			var user users.User
+			var userID *uuid.UUID
+			var userEmail *string
+			var userName *string
 
 			if err := rows.Scan(&job.ID,
-				&user.ID,
-				&user.Email,
-				&user.Name,
+				&userID,
+				&userEmail,
+				&userName,
+				&job.Name,
 				&job.Type,
 				&job.Status,
+				&job.ClientIP,
 				&job.CreatedAt,
 				&job.UpdatedAt); err != nil {
 				return fmt.Errorf("scan job: %w", err)
 			}
 
-			// Add the job user to the job
-			job.User = &user
+			// Add the job user to the job if present
+			if userID != nil {
+				job.User = &users.User{
+					ID:    *userID,
+					Email: *userEmail,
+					Name:  *userName,
+				}
+			}
 
 			jobList = append(jobList, &job)
 		}
@@ -591,6 +611,23 @@ func (s *PostgresJobStore) searchJobs(ctx context.Context,
 	results := NewJobSearchResult(jobList, stats)
 
 	return results, nil
+}
+
+func (s *PostgresJobStore) countJobs(ctx context.Context,
+	sql string,
+	params pgx.NamedArgs,
+	page *sysdb.RecordPage) (*sysdb.RecordStats, error) {
+	var count int
+	if err := s.Pool().QueryRow(ctx, sql, params).Scan(&count); err != nil {
+		return nil, fmt.Errorf("count jobs: %w", err)
+	}
+
+	//pages := (count + pageSize - 1) / pageSize
+
+	stats := sysdb.NewRecordStats(count, page.PageSize)
+
+	return stats, nil
+
 }
 
 func (s *PostgresJobStore) addJobFilesToJobs(ctx context.Context, tx pgx.Tx, jobList []*jobs.Job) error {

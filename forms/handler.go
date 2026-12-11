@@ -83,7 +83,7 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 		return nil, err
 	}
 
-	job := jobs.NewJob(jobUser.ID,
+	job := jobs.NewJob(jobUser,
 		name,
 		h.jobType,
 		c.ClientIP(),
@@ -97,20 +97,24 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 		log.Debug().Msgf("uploading file to job: job_id=%s filename=%s key=%s",
 			job.ID, formFile.Filename, key)
 
-		// Create an object with no bucket. Bucket is attached later by the job store.
-		object, err := awsusers.NewS3Object(key)
+		// Create an s3Object with no bucket. Bucket is attached later by the job store.
+		s3Object, err := awsusers.NewS3Object(key)
 		if err != nil {
 			return nil, err
 		}
 
-		userFile := userfiles.NewUserFile(jobUser,
+		userFile, err := userfiles.NewUserFileFromReader(jobUser,
 			formFile.Filename,
-			formFile.Size, object,
+			formFile.Size,
+			s3Object,
 			formFile.Content)
+		if err != nil {
+			return nil, err
+		}
 
-		jobFile := jobs.NewJobFileFromS3Object(
-			jobs.FileRoleInput,
+		jobFile := jobs.NewJobFile(
 			userFile,
+			jobs.FileRoleInput,
 		)
 
 		log.Debug().Msgf("adding file to job: job_id=%s filename=%v",

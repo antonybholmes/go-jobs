@@ -171,16 +171,19 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 		return err
 	}
 
-	outputObject, err := awsusers.NewS3Object(zipKey)
+	s3Object, err := awsusers.NewS3Object(zipKey)
 	if err != nil {
 		return err
 	}
 
-	userFile := userfiles.NewUserFile(job.User, zipFilename, fileSizeBytes, outputObject, nil)
+	userFile, err := userfiles.NewUserFile(job.User, zipFilename, "application/zip", fileSizeBytes, s3Object)
+	if err != nil {
+		return err
+	}
 
 	log.Debug().Str("jobId", job.ID.String()).Str("file", zipKey).Int64("size", fileSizeBytes).Msg("Uploaded output zip to S3")
 
-	outputFile := jobs.NewJobFileFromS3Object(jobs.FileRoleOutput, userFile)
+	outputFile := jobs.NewJobFile(userFile, jobs.FileRoleOutput)
 
 	//
 	// Make a new job with the output files and mark it as completed and

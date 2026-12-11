@@ -39,14 +39,14 @@ func (s *PostgresWebStore) JobFileOneHourPresignedUrl(ctx context.Context,
 	userID uuid.UUID,
 	jobFileID uuid.UUID) (*web.SignedURL, error) {
 
-	file, err := s.Store.FindJobFileById(ctx, userID, jobFileID)
+	jobFile, err := s.Store.FindJobFileById(ctx, userID, jobFileID)
 	if err != nil {
 		return nil, fmt.Errorf("generate presigned URL: %w", err)
 	}
 
-	log.Debug().Msgf("generating presigned URL for job file %s, S3 object %s", jobFileID, file.File.S3Object.Key)
+	log.Debug().Msgf("generating presigned URL for job file %s, S3 object %s", jobFileID, jobFile.File.S3Object.Key)
 
-	signedURL, err := s.CloudFrontJobStore.OneHourPresignedUrl(file)
+	signedURL, err := s.CloudFrontJobStore.OneHourPresignedUrl(jobFile)
 	if err != nil {
 		return nil, fmt.Errorf("generate presigned URL: %w", err)
 	}
@@ -65,9 +65,9 @@ func (s *PostgresWebStore) SearchJobs(ctx context.Context, userID uuid.UUID, job
 	return results, nil
 }
 
-func (s *PostgresWebStore) SearchAllJobs(ctx context.Context, jobTypes []string,
+func (s *PostgresWebStore) AdminSearchJobs(ctx context.Context, jobTypes []string,
 	page *sysdb.RecordPage) (*JobSearchResult, error) {
-	results, err := s.Store.SearchAllJobs(ctx, jobTypes, page)
+	results, err := s.Store.AdminSearchJobs(ctx, jobTypes, page)
 
 	if err != nil {
 		return nil, fmt.Errorf("list jobs: %w", err)

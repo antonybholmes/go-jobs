@@ -17,10 +17,9 @@ type (
 	JobQueueItemType string
 
 	JobFile struct {
-		sysdb.UUIDEntity
-		//S3Object *aws.UserS3Object   `json:"s3Object,omitempty"`
 		File *userfiles.UserFile `json:"file"`
 		Role FileRole            `json:"role"`
+		sysdb.UUIDEntity
 	}
 
 	// Job represents a unit of work to be processed.
@@ -42,7 +41,7 @@ type (
 		//Bucket    string     `json:"bucket,omitempty"`
 		Status JobStatus `json:"status,omitempty"`
 
-		Files []*JobFile `json:"files,omitempty"`
+		Files []*JobFile `json:"jobFiles,omitempty"`
 	}
 
 	// MailQueue defines the interface for sending mail items to a queue
@@ -88,7 +87,7 @@ var (
 	nyLoc, _ = time.LoadLocation("America/New_York")
 )
 
-func NewJobFileFromS3Object(fileType FileRole, file *userfiles.UserFile) *JobFile {
+func NewJobFile(file *userfiles.UserFile, fileType FileRole) *JobFile {
 	id := uuid.NewV7()
 
 	jobFile := JobFile{
@@ -101,7 +100,7 @@ func NewJobFileFromS3Object(fileType FileRole, file *userfiles.UserFile) *JobFil
 	return &jobFile
 }
 
-func NewJob(user uuid.UUID,
+func NewJob(user *users.User,
 	name string,
 	jobType JobType,
 	clientIP string,
@@ -111,7 +110,7 @@ func NewJob(user uuid.UUID,
 	return &Job{
 		ID:        id,
 		Name:      name,
-		User:      &users.User{ID: user},
+		User:      user,
 		Type:      jobType,
 		ClientIP:  clientIP,
 		UserAgent: userAgent,

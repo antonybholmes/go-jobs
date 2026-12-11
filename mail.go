@@ -18,17 +18,16 @@ type (
 	// where mail needs to reference jobs,
 	// and jobs needs to reference mail.
 	MailQueueItem struct {
-		Payload *Payload `json:"payload,omitempty"`
-		Job     *Job     `json:"job,omitempty"`
-		// Name of the user, if applicable.
-		UserID    uuid.UUID                `json:"userId,omitempty"`
+		Payload   *Payload                 `json:"payload,omitempty"`
+		Job       *Job                     `json:"job,omitempty"`
+		Links     map[string]web.SignedURL `json:"links,omitempty"`
 		Name      string                   `json:"name,omitempty"`
 		To        string                   `json:"to"`
 		From      string                   `json:"from"`
 		EmailType EmailType                `json:"type"`
 		TTL       string                   `json:"ttl,omitempty"`
-		Links     map[string]web.SignedURL `json:"links,omitempty"`
 		Mode      string                   `json:"mode,omitempty"`
+		UserID    uuid.UUID                `json:"userId,omitempty"`
 	}
 
 	// MailQueue defines the interface for sending mail items to a queue
