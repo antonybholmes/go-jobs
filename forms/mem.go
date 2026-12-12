@@ -15,7 +15,7 @@ import (
 type (
 	// SubmitHandler handles the submission of jobs, including validating metadata,
 	// uploading files to the object store, and sending jobs to the job queue.
-	InMemorySubmitHandler struct {
+	InMemoryJobHandler struct {
 		form        *webforms.FormParser
 		jobType     jobs.JobType
 		contentType string
@@ -27,8 +27,8 @@ func NewInMemorySubmitJobHandler(jobType jobs.JobType,
 	dbStore *dbjobs.PostgresJobStore,
 	maxBody int64,
 
-) *InMemorySubmitHandler {
-	return &InMemorySubmitHandler{
+) *InMemoryJobHandler {
+	return &InMemoryJobHandler{
 		jobType:     jobType,
 		dbStore:     dbStore,
 		contentType: "application/json",
@@ -36,17 +36,17 @@ func NewInMemorySubmitJobHandler(jobType jobs.JobType,
 	}
 }
 
-func (h *InMemorySubmitHandler) ContentType() string {
+func (h *InMemoryJobHandler) ContentType() string {
 	return h.contentType
 }
 
-func (h *InMemorySubmitHandler) SetContentType(contentType string) *InMemorySubmitHandler {
+func (h *InMemoryJobHandler) SetContentType(contentType string) *InMemoryJobHandler {
 	h.contentType = contentType
 
 	return h
 }
 
-func (h *InMemorySubmitHandler) SubmitJob(c *gin.Context, jobFunc handlers.JobFunc) error {
+func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc handlers.JobFunc) error {
 
 	formFiles, err := h.form.GetFormFiles(c, "file")
 

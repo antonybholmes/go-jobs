@@ -112,15 +112,13 @@ const (
 	// Search jobs for a specific user with optional filters for job types and age.
 	// This will exclude jobs that have been soft deleted.
 	SearchUserJobsSql = `SELECT 
-			j.id, 
-			u.id as user_id, 
+			j.id,
 			j.name,
 			j.type, 
 			j.status,
 			j.created_at,
 			j.updated_at
 		FROM jobs.jobs j
-		JOIN users u ON j.user_id = u.id
 		WHERE 
 			j.user_id = @user_id::uuid AND 
 			j.deleted_at IS NULL AND 
@@ -134,10 +132,10 @@ const (
 		LIMIT @limit OFFSET @offset`
 
 	AdminSearchJobsSql = `SELECT 
-			j.id, 
-			u.id as user_id, 
+			u.id as user_id,
 			u.email as user_email,
 			u.name as user_name,
+			j.id,
 			j.name,
 			j.type, 
 			j.status,
@@ -158,23 +156,23 @@ const (
 		LIMIT @limit OFFSET @offset`
 
 	ListJobFilesSql = `SELECT
-			jf.id as job_file_id,
-			jf.job_id,
-			jf.role,
-			jf.created_at as job_file_created_at,
-			jf.updated_at as job_file_updated_at,
-			f.id as file_id,
-			f.user_id as file_user_id,
-			f.filename,
-			f.content_type,
-			f.origin as file_origin,
-			f.size_bytes,
-			f.created_at as file_created_at,
-			f.updated_at as file_updated_at,
-			s3.id as object_id,
-			s3.object_key,
-			s3.created_at as s3_created_at,
-			s3.updated_at as s3_updated_at
+			jf.job_id AS job_id,
+			jf.id AS job_file_id,
+			jf.role AS job_file_role,
+			jf.created_at AS job_file_created_at,
+			jf.updated_at AS job_file_updated_at,
+			f.id AS file_id,
+			f.user_id AS file_user_id,
+			f.filename AS file_filename,
+			f.content_type AS file_content_type,
+			f.origin AS file_origin,
+			f.size_bytes AS file_size_bytes,
+			f.created_at AS file_created_at,
+			f.updated_at AS file_updated_at,
+			s3.id AS s3_object_id,
+			s3.object_key AS s3_object_key,
+			s3.created_at AS s3_created_at,
+			s3.updated_at AS s3_updated_at
 		FROM jobs.files AS jf
 		JOIN files.files f ON jf.file_id = f.id
 		LEFT JOIN s3.objects s3 ON f.id = s3.file_id
@@ -183,22 +181,21 @@ const (
 
 	// Must be a valid job file ID and belong to the specified user.
 	JobFileSql = `SELECT
-				jf.id as job_file_id,
-				jf.job_id,
-				jf.role,
-				jf.created_at as job_file_created_at,
-				jf.updated_at as job_file_updated_at,
-				f.id as file_id,
-				f.user_id as file_user_id,
-				f.filename,
-				f.content_type,
-				f.size_bytes,
-				f.created_at as file_created_at,
-				f.updated_at as file_updated_at,
-				s3.id as object_id,
-				s3.object_key,
-				s3.created_at as s3_created_at,
-				s3.updated_at as s3_updated_at
+			jf.job_id AS job_id,
+			jf.id AS job_file_id,
+			jf.role AS job_file_role,
+			jf.created_at AS job_file_created_at,
+			jf.updated_at AS job_file_updated_at,
+			f.id AS file_id,
+			f.filename AS file_filename,
+			f.content_type AS file_content_type,
+			f.size_bytes AS file_size_bytes,
+			f.created_at AS file_created_at,
+			f.updated_at AS file_updated_at,
+			s3.id AS s3_object_id,
+			s3.object_key AS s3_object_key,
+			s3.created_at AS s3_created_at,
+			s3.updated_at AS s3_updated_at
 		FROM jobs.files AS jf
 		JOIN files.files f ON jf.file_id = f.id
 		JOIN s3.objects s3 ON f.id = s3.file_id
@@ -206,40 +203,7 @@ const (
 		WHERE 
 			jf.id = @id::uuid AND 
 			j.user_id = @user_id::uuid`
-
-	// Special, known job status IDs for the system
-	// JobStatusSubmittedID  TypeID = 1
-	// JobStatusDispatchedID TypeID = 2
-	// JobStatusStartedID    TypeID = 3
-	// JobStatusCompletedID  TypeID = 4
-	// JobStatusFailedID     TypeID = 5
-	// JobStatusCancelledID  TypeID = 6
-
-	// // Known file type IDs for the system
-	// FileRoleInputID  TypeID = 1
-	// FileRoleOutputID TypeID = 2
 )
-
-// var (
-// 	// JobStatusMap = map[jobs.JobStatus]TypeID{
-// 	// 	jobs.JobStatusSubmitted:  JobStatusSubmittedID,
-// 	// 	jobs.JobStatusDispatched: JobStatusDispatchedID,
-// 	// 	jobs.JobStatusStarted:    JobStatusStartedID,
-// 	// 	jobs.JobStatusCompleted:  JobStatusCompletedID,
-// 	// 	jobs.JobStatusError:      JobStatusFailedID,
-// 	// 	jobs.JobStatusCancelled:  JobStatusCancelledID,
-// 	// }
-
-// 	// JobTypeMap = map[jobs.JobType]TypeID{
-// 	// 	jobs.JobTypeTest:   1,
-// 	// 	jobs.JobTypeCrispr: 2,
-// 	// }
-
-// 	// FileRoleMap = map[jobs.FileRole]TypeID{
-// 	// 	jobs.FileRoleInput:  FileRoleInputID,
-// 	// 	jobs.FileRoleOutput: FileRoleOutputID,
-// 	// }
-// )
 
 func NewJobSearchResult(jobs []*jobs.Job, stats *sysdb.RecordStats) *JobSearchResult {
 	return &JobSearchResult{
@@ -454,23 +418,14 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 		for rows.Next() {
 
 			var job jobs.Job
-			var userID *uuid.UUID
 
 			if err := rows.Scan(&job.ID,
-				&userID,
 				&job.Name,
 				&job.Type,
 				&job.Status,
 				&job.CreatedAt,
 				&job.UpdatedAt); err != nil {
 				return fmt.Errorf("scan job: %w", err)
-			}
-
-			// Add the job user to the job if present
-			if userID != nil {
-				job.User = &users.User{
-					ID: *userID,
-				}
 			}
 
 			jobList = append(jobList, &job)
@@ -483,7 +438,7 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 
 		// get all files for all jobs and allocate to each job
 
-		return s.addJobFilesToJobs(ctx, tx, jobList)
+		return s.addJobFilesToJobsTx(ctx, tx, jobList)
 	}); err != nil {
 		return nil, fmt.Errorf("search jobs tx: %w", err)
 	}
@@ -546,16 +501,15 @@ func (s *PostgresJobStore) AdminSearchJobs(ctx context.Context,
 		//log.Debug().Msgf("listing jobs for user %s, page %v, query %s", params["user_id"], params["page"], sql)
 
 		for rows.Next() {
-
-			var job jobs.Job
 			var userID *uuid.UUID
 			var userEmail *string
 			var userName *string
+			var job jobs.Job
 
-			if err := rows.Scan(&job.ID,
-				&userID,
+			if err := rows.Scan(&userID,
 				&userEmail,
 				&userName,
+				&job.ID,
 				&job.Name,
 				&job.Type,
 				&job.Status,
@@ -584,7 +538,7 @@ func (s *PostgresJobStore) AdminSearchJobs(ctx context.Context,
 
 		// get all files for all jobs and allocate to each job
 
-		return s.addJobFilesToJobs(ctx, tx, jobList)
+		return s.addJobFilesToJobsTx(ctx, tx, jobList)
 	}); err != nil {
 		return nil, fmt.Errorf("search jobs tx: %w", err)
 	}
@@ -611,7 +565,10 @@ func (s *PostgresJobStore) countJobs(ctx context.Context,
 
 }
 
-func (s *PostgresJobStore) addJobFilesToJobs(ctx context.Context, tx pgx.Tx, jobList []*jobs.Job) error {
+// Adds the associated job files to each job in the job list within the given transaction.
+func (s *PostgresJobStore) addJobFilesToJobsTx(ctx context.Context,
+	tx pgx.Tx,
+	jobList []*jobs.Job) error {
 	if len(jobList) == 0 {
 		return nil
 	}
@@ -639,7 +596,7 @@ func (s *PostgresJobStore) addJobFilesToJobs(ctx context.Context, tx pgx.Tx, job
 	for fileRows.Next() {
 
 		var jobID uuid.UUID
-		var userID *uuid.UUID
+
 		// S3 object ID may be NULL for files without an S3 object.
 		var s3ObjectID *uuid.UUID
 		var s3ObjectKey *string
@@ -650,13 +607,12 @@ func (s *PostgresJobStore) addJobFilesToJobs(ctx context.Context, tx pgx.Tx, job
 
 		jobFile := jobs.JobFile{}
 
-		if err := fileRows.Scan(&jobFile.ID,
-			&jobID,
+		if err := fileRows.Scan(&jobID,
+			&jobFile.ID,
 			&jobFile.Role,
 			&jobFile.CreatedAt,
 			&jobFile.UpdatedAt,
 			&file.ID,
-			&userID,
 			&file.Name,
 			&file.ContentType,
 			&file.Origin,
@@ -677,11 +633,6 @@ func (s *PostgresJobStore) addJobFilesToJobs(ctx context.Context, tx pgx.Tx, job
 			file.S3Object = &awsuser.UserS3Object{ID: *s3ObjectID,
 				Key:       *s3ObjectKey,
 				CreatedAt: *s3CreatedAt, UpdatedAt: *s3UpdatedAt}
-		}
-
-		// Attach file to job
-		if userID != nil {
-			file.User = &users.User{ID: *userID}
 		}
 
 		jobFile.File = &file
@@ -720,17 +671,16 @@ func (s *PostgresJobStore) FindJobFileById(ctx context.Context,
 	var s3CreatedAt *time.Time
 	var s3UpdatedAt *time.Time
 
-	file := userfiles.UserFile{User: &users.User{}}
+	file := userfiles.UserFile{}
 
 	jobFile := jobs.JobFile{}
 
-	if err := row.Scan(&jobFile.ID,
-		&jobID,
+	if err := row.Scan(&jobID,
+		&jobFile.ID,
 		&jobFile.Role,
 		&jobFile.CreatedAt,
 		&jobFile.UpdatedAt,
 		&file.ID,
-		&file.User.ID,
 		&file.Name,
 		&file.ContentType,
 		&file.Size,

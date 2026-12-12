@@ -23,16 +23,16 @@ type (
 // For short in memory processing of jobs.
 func NewInMemoryJobProcessor(
 	dbStore *dbjobs.PostgresJobStore,
-	emailQueue jobs.MailQueue,
-
-) *InMemoryJobProcessor {
+	emailQueue jobs.MailQueue) *InMemoryJobProcessor {
 	return &InMemoryJobProcessor{
 		dbStore:    dbStore,
 		EmailQueue: emailQueue,
 	}
 }
 
-func (p *InMemoryJobProcessor) ProcessFile(ctx context.Context, job *jobs.Job, handler JobFunc) error {
+func (p *InMemoryJobProcessor) ProcessFile(ctx context.Context,
+	job *jobs.Job,
+	handler JobFunc) error {
 	// If we encounter an error while processing the file, send an error job to the queue.
 	err := p.processFile(ctx, job, handler)
 	if err != nil {
@@ -42,7 +42,9 @@ func (p *InMemoryJobProcessor) ProcessFile(ctx context.Context, job *jobs.Job, h
 	return err
 }
 
-func (p *InMemoryJobProcessor) processFile(ctx context.Context, job *jobs.Job, handler JobFunc) error {
+func (p *InMemoryJobProcessor) processFile(ctx context.Context,
+	job *jobs.Job,
+	handler JobFunc) error {
 
 	if len(job.Files) == 0 {
 		log.Debug().Msgf("No files in job %s", job.ID)
@@ -51,7 +53,10 @@ func (p *InMemoryJobProcessor) processFile(ctx context.Context, job *jobs.Job, h
 
 	if job.User != nil {
 		// Send email to notify the user that the job has been started
-		mailItem := jobs.NewJobMailItem(job.Started())
+		mailItem, err := jobs.NewJobMailItem(job.Started())
+		if err != nil {
+			return fmt.Errorf("create mail item for job %s: %w", job.ID, err)
+		}
 
 		if err := p.EmailQueue.SendMail(ctx, mailItem); err != nil {
 			return fmt.Errorf("send email for job %s: %w", job.ID, err)
@@ -121,21 +126,16 @@ func (p *InMemoryJobProcessor) processFile(ctx context.Context, job *jobs.Job, h
 	return nil
 }
 
-func (p *InMemoryJobProcessor) sendJobError(ctx context.Context, job *jobs.Job, err error) error {
+func (p *InMemoryJobProcessor) sendJobError(ctx context.Context,
+	job *jobs.Job,
+	err error) error {
 	errorJob := job.ChangeStatus(jobs.JobStatusError)
 	errorJob.Message = err.Error()
-
-	// if err := p.jobQueue.SendJob(ctx, newJob); err != nil {
-	// 	log.Error().Str("jobId", job.ID).Err(err).Msg("Failed to send error job to queue")
-	// 	return err
-	// }
 
 	if err := p.dbStore.UpdateJobStatus(ctx, errorJob); err != nil {
 		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
 		return err
 	}
-
-	log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Sending error job to queue")
 
 	return nil
 }

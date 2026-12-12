@@ -80,10 +80,16 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	}
 
 	// Send email to notify the user that the job has been started
-	mailItem := jobs.NewJobMailItem(startedJob)
 
-	if err := p.EmailQueue.SendMail(ctx, mailItem); err != nil {
-		return fmt.Errorf("send email for job %s: %w", job.ID, err)
+	if job.User != nil {
+		mailItem, err := jobs.NewJobMailItem(startedJob)
+		if err != nil {
+			return fmt.Errorf("create mail item for job %s: %w", job.ID, err)
+		}
+
+		if err := p.EmailQueue.SendMail(ctx, mailItem); err != nil {
+			return fmt.Errorf("send email for job %s: %w", job.ID, err)
+		}
 	}
 
 	// Create a local directory for the job files based on the job id, user and job type
@@ -151,7 +157,12 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	// make zip file name from the word output and the date and time
 	zipFilename := fmt.Sprintf("%s_results_%s.zip", job.Type, time.Now().Format("20060102-150405"))
 
-	zipKey := path.Join(p.prefix, awsjobs.MakeS3OutputKey(job, zipFilename))
+	zipKey, err := awsjobs.MakeS3OutputKey(job, zipFilename)
+	if err != nil {
+		return err
+	}
+
+	zipKey = path.Join(p.prefix, zipKey)
 
 	// Upload the output files as a zip archive to S3
 	fileSizeBytes, err := p.s3ObjectStore.S3Store.ZipAndUpload(ctx, zipKey, outputPaths)
@@ -211,7 +222,10 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	}
 
 	// Send email to notify the user that the job has been dispatched
-	mailItem = jobs.NewJobMailItem(completedJob)
+	mailItem, err := jobs.NewJobMailItem(completedJob)
+	if err != nil {
+		return fmt.Errorf("create mail item for job %s: %w", job.ID, err)
+	}
 
 	mailItem.Links = map[string]web.SignedURL{
 		"zip": {

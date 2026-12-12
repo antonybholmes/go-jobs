@@ -35,7 +35,6 @@ func (s *S3JobStore) UploadFiles(ctx context.Context, files []*jobs.JobFile) err
 	}
 
 	for _, file := range files {
-
 		if err := s.UploadFile(ctx, file); err != nil {
 			return fmt.Errorf("upload file %s to S3: %w", file.File.S3Object.Key, err)
 		}
@@ -45,7 +44,6 @@ func (s *S3JobStore) UploadFiles(ctx context.Context, files []*jobs.JobFile) err
 }
 
 func (s *S3JobStore) UploadFile(ctx context.Context, jobFile *jobs.JobFile) error {
-
 	if err := s.S3ObjectStore.UploadObject(ctx, jobFile.File); err != nil {
 		return fmt.Errorf("upload file %s to S3: %w", jobFile.File.S3Object.Key, err)
 	}
@@ -81,44 +79,78 @@ func CheckJobFileS3Object(jobFile *jobs.JobFile) error {
 	return userfiles.CheckFileS3Object(jobFile.File)
 }
 
-func MakeS3InputKey(job *jobs.Job, filename string) string {
-	return path.Join(MakeS3JobKey(job), "inputs", filename)
+func MakeS3InputKey(job *jobs.Job, filename string) (string, error) {
+
+	key, err := MakeS3JobKey(job)
+	if err != nil {
+		return "", err
+	}
+
+	return path.Join(key, "inputs", filename), nil
 }
 
-func MakeS3JobFileInputKey(job *jobs.Job, file *jobs.JobFile) string {
-	return path.Join(MakeS3JobKey(job), "inputs", file.File.Name)
+func MakeS3JobFileInputKey(job *jobs.Job, file *jobs.JobFile) (string, error) {
+	key, err := MakeS3JobKey(job)
+	if err != nil {
+		return "", err
+	}
+
+	return path.Join(key, "inputs", file.File.Name), nil
 }
 
-func MakeS3RandInputKey(job *jobs.Job, filename string) string {
+func MakeS3RandInputKey(job *jobs.Job, filename string) (string, error) {
 	id := uuid.NewV7()
-	//id := sys.NanoId()
 
 	// Use approved file extension for the uploaded file
 	ext := sysfiles.FileExtOr(filename, "txt")
 
-	return path.Join(MakeS3JobKey(job), "inputs", id.String()+"."+ext)
+	key, err := MakeS3JobKey(job)
+	if err != nil {
+		return "", err
+	}
+
+	return path.Join(key, "inputs", id.String()+"."+ext), nil
 }
 
 // MakeS3JobFileOutputKey generates the S3 key for storing output files of a job.
+func MakeS3OutputKey(job *jobs.Job, file string) (string, error) {
 
-func MakeS3OutputKey(job *jobs.Job, file string) string {
-	return path.Join(MakeS3JobKey(job), "outputs", file)
+	key, err := MakeS3JobKey(job)
+	if err != nil {
+		return "", err
+	}
+
+	return path.Join(key, "outputs", file), nil
 }
 
-func MakeS3JobFileOutputKey(job *jobs.Job, jobFile *jobs.JobFile) string {
+func MakeS3JobFileOutputKey(job *jobs.Job, jobFile *jobs.JobFile) (string, error) {
 	return MakeS3OutputKey(job, jobFile.File.Name)
 }
 
 // Files are given a unique identifier with a matching file extension.
-func MakeS3JobFileRandOutputKey(job *jobs.Job, filename string) string {
+func MakeS3JobFileRandOutputKey(job *jobs.Job, filename string) (string, error) {
 	id := uuid.NewV7()
 
 	// Use approved file extension for the uploaded file
 	ext := sysfiles.FileExtOr(filename, "txt")
-	return path.Join(MakeS3JobKey(job), "outputs", id.String()+"."+ext)
+
+	key, err := MakeS3JobKey(job)
+	if err != nil {
+		return "", err
+	}
+
+	return path.Join(key, "outputs", id.String()+"."+ext), nil
 }
 
 // The base key for a user's job in S3 storage. We store all files related to the job under this key.
-func MakeS3JobKey(job *jobs.Job) string {
-	return path.Join("users", job.User.ID.String(), string(job.Type), job.ID.String())
+func MakeS3JobKey(job *jobs.Job) (string, error) {
+	if job == nil {
+		return "", fmt.Errorf("no job provided")
+	}
+
+	if job.User == nil {
+		return "", fmt.Errorf("no user provided")
+	}
+
+	return path.Join("users", job.User.ID.String(), string(job.Type), job.ID.String()), nil
 }

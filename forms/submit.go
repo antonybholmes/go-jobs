@@ -18,9 +18,9 @@ import (
 )
 
 type (
-	// SubmitHandler handles the submission of jobs, including validating metadata,
+	// SubmitJobHandler handles the submission of jobs, including validating metadata,
 	// uploading files to the object store, and sending jobs to the job queue.
-	SubmitHandler struct {
+	SubmitJobHandler struct {
 		jobQueue   jobs.JobQueue
 		S3JobStore *aws.S3JobStore
 		form       *webforms.FormParser
@@ -33,8 +33,8 @@ func NewSubmitJobHandler(jobType jobs.JobType,
 	jobQueue jobs.JobQueue,
 	s3JobStore *aws.S3JobStore,
 	bucket *awsweb.S3Bucket,
-	maxBody int64) *SubmitHandler {
-	return &SubmitHandler{
+	maxBody int64) *SubmitJobHandler {
+	return &SubmitJobHandler{
 		jobType:    jobType,
 		jobQueue:   jobQueue,
 		S3JobStore: s3JobStore,
@@ -43,7 +43,7 @@ func NewSubmitJobHandler(jobType jobs.JobType,
 	}
 }
 
-func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
+func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 	jwtUser, err := middleware.GetJwtUser(c)
 
 	if err != nil {
@@ -90,13 +90,11 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 		c.Request.UserAgent(),
 		jobUser)
 
-	//files := make([]*jobs.JobFile, 0, 10)
-
 	for _, formFile := range formFiles {
-		key := awsjobs.MakeS3InputKey(job, formFile.Filename)
-
-		log.Debug().Msgf("uploading file to job: job_id=%s filename=%s key=%s",
-			job.ID, formFile.Filename, key)
+		key, err := awsjobs.MakeS3InputKey(job, formFile.Filename)
+		if err != nil {
+			return nil, err
+		}
 
 		// Create an s3Object with no bucket. Bucket is attached later by the job store.
 		s3Object, err := awsusers.NewS3Object(key)
@@ -149,7 +147,7 @@ func (h *SubmitHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 }
 
 // Gin version of SubmitJob which can be used as a Gin route handler.
-func (h *SubmitHandler) SubmitJobHandler(c *gin.Context) {
+func (h *SubmitJobHandler) SubmitJobHandler(c *gin.Context) {
 	job, err := h.SubmitJob(c)
 
 	if err != nil {

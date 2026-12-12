@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"uuid"
 
 	"github.com/antonybholmes/go-web"
@@ -43,11 +44,15 @@ const (
 	EmailTypeJob EmailType = "job"
 )
 
-func NewJobMailItem(job *Job) *MailQueueItem {
+func NewJobMailItem(job *Job) (*MailQueueItem, error) {
+	if job.User == nil {
+		return nil, errors.New("job has no user")
+	}
+
 	return &MailQueueItem{
 		UserID:    job.User.ID,
 		Job:       job,
 		To:        job.User.Email,
 		EmailType: EmailTypeJob,
-	}
+	}, nil
 }

@@ -135,7 +135,7 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 		jobList = append(jobList, &job)
 	}
 
-	if err := s.Store.addJobFilesToJobs(ctx, tx, jobList); err != nil {
+	if err := s.Store.addJobFilesToJobsTx(ctx, tx, jobList); err != nil {
 		return fmt.Errorf("add job files to jobs: %w", err)
 	}
 

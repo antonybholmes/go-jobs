@@ -27,8 +27,6 @@ type (
 		sysdb.UUIDEntity
 		User *users.User `json:"user,omitempty"`
 
-		//Email string `json:"email,omitempty"`
-
 		Type JobType `json:"type,omitempty"`
 
 		Message   string `json:"message,omitempty"`
@@ -52,10 +50,6 @@ type (
 	JobStore interface {
 		CreateJob(ctx context.Context, job Job) error
 	}
-
-	// ObjectStore interface {
-	// 	Upload(ctx context.Context, job *Job) error
-	// }
 
 	Payload struct {
 		DataType string `json:"dataType"`
@@ -122,7 +116,7 @@ func NewJob(
 	}
 }
 
-// InputFiles returns all input files associated with the job.
+// Returns all input files associated with the job.
 func (j *Job) InputFiles() []*JobFile {
 	var inputs []*JobFile
 	for _, f := range j.Files {
@@ -134,6 +128,7 @@ func (j *Job) InputFiles() []*JobFile {
 	return inputs
 }
 
+// Returns all output files associated with the job.
 func (j *Job) OutputFiles() []*JobFile {
 	var outputs []*JobFile
 	for _, f := range j.Files {
@@ -145,6 +140,7 @@ func (j *Job) OutputFiles() []*JobFile {
 	return outputs
 }
 
+// Returns the creation date and time in a human-readable format.
 func (j *Job) FormattedCreatedAt() string {
 	if j.CreatedAt.IsZero() {
 		return ""
