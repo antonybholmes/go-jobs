@@ -1,11 +1,11 @@
-package forms
+package handlers
 
 import (
 	"path"
 
 	"github.com/antonybholmes/go-jobs"
 	dbjobs "github.com/antonybholmes/go-jobs/db"
-	"github.com/antonybholmes/go-jobs/handlers"
+
 	"github.com/antonybholmes/go-sys/log"
 	userfiles "github.com/antonybholmes/go-users/files"
 	webforms "github.com/antonybholmes/go-web/forms"
@@ -59,7 +59,7 @@ func (h *InMemoryJobHandler) SetOutputContentType(contentType string) *InMemoryJ
 	return h
 }
 
-func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc handlers.JobFunc) error {
+func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc JobFunc) error {
 
 	formFiles, err := h.form.GetFormFiles(c, "file")
 
@@ -121,7 +121,7 @@ func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc handlers.JobFunc)
 	outputPath := outputPaths[0]
 	filename := path.Base(outputPath)
 
-	userFile, err := userfiles.NewUserFile(filename).Err()
+	userFile, err := userfiles.NewUserFile(filename).SetOrigin(userfiles.FileOriginTemporary).Err()
 	if err != nil {
 		return err
 	}
