@@ -87,8 +87,7 @@ func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 		name,
 		h.jobType,
 		c.ClientIP(),
-		c.Request.UserAgent(),
-		jobUser)
+		c.Request.UserAgent()).SetUser(jobUser)
 
 	for _, formFile := range formFiles {
 		key, err := awsjobs.MakeS3InputKey(job, formFile.Filename)
@@ -102,12 +101,9 @@ func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 			return nil, err
 		}
 
-		userFile, err := userfiles.NewUserFileFromReader(jobUser,
+		userFile, err := userfiles.NewUserFile(
 			formFile.Filename,
-			formFile.Size,
-			userfiles.FileOriginUpload,
-			s3Object,
-			formFile.Content)
+		).SetContent(formFile.Content).SetUser(jobUser).SetS3Object(s3Object).Err()
 		if err != nil {
 			return nil, err
 		}

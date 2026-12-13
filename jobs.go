@@ -99,14 +99,12 @@ func NewJob(
 	name string,
 	jobType JobType,
 	clientIP string,
-	userAgent string,
-	user *users.User) *Job {
+	userAgent string) *Job {
 	id := uuid.NewV7()
 
 	return &Job{
 		ID:        id,
 		Name:      name,
-		User:      user,
 		Type:      jobType,
 		ClientIP:  clientIP,
 		UserAgent: userAgent,
@@ -114,6 +112,12 @@ func NewJob(
 		CreatedAt: time.Now().UTC(),
 		UpdatedAt: time.Now().UTC(),
 	}
+}
+
+func (j *Job) SetUser(user *users.User) *Job {
+	j.User = user
+	j.UpdatedAt = time.Now().UTC()
+	return j
 }
 
 // Returns all input files associated with the job.

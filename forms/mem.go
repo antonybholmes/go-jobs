@@ -81,14 +81,13 @@ func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc handlers.JobFunc)
 		path.Base(formFiles[0].Filename),
 		h.jobType,
 		c.ClientIP(),
-		c.Request.UserAgent(), nil)
+		c.Request.UserAgent())
 
 	for _, formFile := range formFiles {
 
-		userFile, err := userfiles.NewUserTempFileFromReader(
+		userFile, err := userfiles.NewUserFile(
 			formFile.Filename,
-			formFile.Size,
-			formFile.Content)
+		).SetContent(formFile.Content).Err()
 
 		if err != nil {
 			return err
@@ -122,7 +121,7 @@ func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc handlers.JobFunc)
 	outputPath := outputPaths[0]
 	filename := path.Base(outputPath)
 
-	userFile, err := userfiles.NewUserTempFile(filename, h.outputContentType)
+	userFile, err := userfiles.NewUserFile(filename).Err()
 	if err != nil {
 		return err
 	}

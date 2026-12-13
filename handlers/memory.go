@@ -80,7 +80,7 @@ func (p *InMemoryJobProcessor) processFile(ctx context.Context,
 	outputPath := outputPaths[0]
 	filename := path.Base(outputPath)
 
-	userFile, err := userfiles.NewUserTempFile(filename, "application/json")
+	userFile, err := userfiles.NewUserFile(filename).Err()
 	if err != nil {
 		return err
 	}

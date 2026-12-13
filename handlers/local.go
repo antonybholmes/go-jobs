@@ -177,12 +177,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 		return err
 	}
 
-	userFile, err := userfiles.NewUserFile(job.User,
-		zipFilename,
-		"application/zip",
-		fileSizeBytes,
-		userfiles.FileOriginGenerated,
-		s3Object)
+	userFile, err := userfiles.NewUserFile(zipFilename).SetSize(fileSizeBytes).SetUser(job.User).SetS3Object(s3Object).Err()
 
 	if err != nil {
 		return err
