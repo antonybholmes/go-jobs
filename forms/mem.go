@@ -16,32 +16,45 @@ type (
 	// SubmitHandler handles the submission of jobs, including validating metadata,
 	// uploading files to the object store, and sending jobs to the job queue.
 	InMemoryJobHandler struct {
-		form        *webforms.FormParser
-		jobType     jobs.JobType
-		contentType string
-		dbStore     *dbjobs.PostgresJobStore
+		form              *webforms.FormParser
+		jobType           jobs.JobType
+		outputContentType string
+		dbStore           *dbjobs.PostgresJobStore
 	}
 )
 
 func NewInMemorySubmitJobHandler(jobType jobs.JobType,
 	dbStore *dbjobs.PostgresJobStore,
-	maxBody int64,
 
 ) *InMemoryJobHandler {
 	return &InMemoryJobHandler{
-		jobType:     jobType,
-		dbStore:     dbStore,
-		contentType: "application/json",
-		form:        webforms.NewFormParser().SetMaxBody(maxBody),
+		jobType:           jobType,
+		dbStore:           dbStore,
+		outputContentType: "application/json",
+		form:              webforms.NewFormParser(),
 	}
 }
 
-func (h *InMemoryJobHandler) ContentType() string {
-	return h.contentType
+func (h *InMemoryJobHandler) SetMaxBody(maxBody int64) *InMemoryJobHandler {
+	h.form.SetMaxBody(maxBody)
+	return h
 }
 
-func (h *InMemoryJobHandler) SetContentType(contentType string) *InMemoryJobHandler {
-	h.contentType = contentType
+func (h *InMemoryJobHandler) Form() *webforms.FormParser {
+	return h.form
+}
+
+func (h *InMemoryJobHandler) SetAllowedContentType(contentType string) *InMemoryJobHandler {
+	h.form.SetAllowedContentType(contentType)
+	return h
+}
+
+func (h *InMemoryJobHandler) OutputContentType() string {
+	return h.outputContentType
+}
+
+func (h *InMemoryJobHandler) SetOutputContentType(contentType string) *InMemoryJobHandler {
+	h.outputContentType = contentType
 
 	return h
 }
@@ -109,7 +122,7 @@ func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc handlers.JobFunc)
 	outputPath := outputPaths[0]
 	filename := path.Base(outputPath)
 
-	userFile, err := userfiles.NewUserTempFile(filename, h.contentType)
+	userFile, err := userfiles.NewUserTempFile(filename, h.outputContentType)
 	if err != nil {
 		return err
 	}

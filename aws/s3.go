@@ -14,11 +14,11 @@ import (
 
 type (
 	S3JobStore struct {
-		S3ObjectStore *userfiles.S3ObjectStore
+		S3ObjectStore *userfiles.UserFileS3ObjectStore
 	}
 )
 
-func NewS3JobStore(s3ObjectStore *userfiles.S3ObjectStore) *S3JobStore {
+func NewS3JobStore(s3ObjectStore *userfiles.UserFileS3ObjectStore) *S3JobStore {
 	return &S3JobStore{
 		S3ObjectStore: s3ObjectStore,
 	}

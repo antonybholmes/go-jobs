@@ -23,7 +23,7 @@ import (
 
 type (
 	LocalFileJobProcessor struct {
-		s3ObjectStore   *userfiles.S3ObjectStore
+		s3ObjectStore   *userfiles.UserFileS3ObjectStore
 		s3JobStore      *awsjobs.S3JobStore
 		cloudFrontStore *awsweb.CloudFrontStore
 		jobDBStore      *dbjobs.PostgresJobStore
@@ -34,7 +34,7 @@ type (
 )
 
 // Orchestrates getting files from s3, processing them locally, and uploading results back to s3
-func NewLocalFileJobProcessor(s3ObjectStore *userfiles.S3ObjectStore,
+func NewLocalFileJobProcessor(s3ObjectStore *userfiles.UserFileS3ObjectStore,
 	s3JobStore *awsjobs.S3JobStore,
 	jobDBStore *dbjobs.PostgresJobStore,
 	cloudFrontStore *awsweb.CloudFrontStore,
