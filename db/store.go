@@ -140,6 +140,7 @@ const (
 			j.type, 
 			j.status,
 			j.client_ip::text,
+			j.user_agent,
 			j.created_at,
 			j.updated_at
 		FROM jobs.jobs j
@@ -162,20 +163,19 @@ const (
 			jf.created_at AS job_file_created_at,
 			jf.updated_at AS job_file_updated_at,
 			f.id AS file_id,
-			f.user_id AS file_user_id,
 			f.filename AS file_filename,
 			f.content_type AS file_content_type,
 			f.origin AS file_origin,
 			f.size_bytes AS file_size_bytes,
 			f.created_at AS file_created_at,
 			f.updated_at AS file_updated_at,
-			s3.id AS s3_object_id,
-			s3.object_key AS s3_object_key,
-			s3.created_at AS s3_created_at,
-			s3.updated_at AS s3_updated_at
+			s3o.id AS s3_object_id,
+			s3o.object_key AS s3_object_key,
+			s3o.created_at AS s3_created_at,
+			s3o.updated_at AS s3_updated_at
 		FROM jobs.files AS jf
 		JOIN files.files f ON jf.file_id = f.id
-		LEFT JOIN s3.objects s3 ON f.id = s3.file_id
+		LEFT JOIN files.s3_objects s3o ON f.id = s3o.file_id
 		WHERE 
 			jf.job_id = ANY(@ids::uuid[])`
 
@@ -192,13 +192,13 @@ const (
 			f.size_bytes AS file_size_bytes,
 			f.created_at AS file_created_at,
 			f.updated_at AS file_updated_at,
-			s3.id AS s3_object_id,
-			s3.object_key AS s3_object_key,
-			s3.created_at AS s3_created_at,
-			s3.updated_at AS s3_updated_at
+			s3o.id AS s3_object_id,
+			s3o.object_key AS s3_object_key,
+			s3o.created_at AS s3_created_at,
+			s3o.updated_at AS s3_updated_at
 		FROM jobs.files AS jf
 		JOIN files.files f ON jf.file_id = f.id
-		JOIN s3.objects s3 ON f.id = s3.file_id
+		JOIN files.s3_objects s3o ON f.id = s3o.file_id
 		JOIN jobs.jobs j ON jf.job_id = j.id
 		WHERE 
 			jf.id = @id::uuid AND 
@@ -498,7 +498,7 @@ func (s *PostgresJobStore) AdminSearchJobs(ctx context.Context,
 		}
 		defer rows.Close()
 
-		//log.Debug().Msgf("listing jobs for user %s, page %v, query %s", params["user_id"], params["page"], sql)
+		log.Debug().Msgf("admin listing jobs for admin, page %v, query %s", params["page"], AdminSearchJobsSql)
 
 		for rows.Next() {
 			var userID *uuid.UUID
@@ -514,6 +514,7 @@ func (s *PostgresJobStore) AdminSearchJobs(ctx context.Context,
 				&job.Type,
 				&job.Status,
 				&job.ClientIP,
+				&job.UserAgent,
 				&job.CreatedAt,
 				&job.UpdatedAt); err != nil {
 				return fmt.Errorf("scan job: %w", err)

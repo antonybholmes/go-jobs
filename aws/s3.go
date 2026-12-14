@@ -51,7 +51,7 @@ func (s *S3JobStore) UploadFile(ctx context.Context, jobFile *jobs.JobFile) erro
 	return nil
 }
 
-// ObjectReader returns an io.ReadCloser for reading the contents of a job file from S3. The caller is responsible for closing the reader.
+// ObjectReader returns an io.ReadCloser for reading the contents of a job file from files.s3_ The caller is responsible for closing the reader.
 func (s *S3JobStore) ObjectReader(ctx context.Context, jobFile *jobs.JobFile) (io.ReadCloser, error) {
 	if err := CheckJobFileS3Object(jobFile); err != nil {
 		return nil, err

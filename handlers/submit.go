@@ -119,7 +119,7 @@ func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 		//files = append(files, jobFile)
 	}
 
-	// Store the job files in S3.
+	// Store the job files in files.s3_
 	if err := h.S3JobStore.UploadJobFiles(c.Request.Context(), job); err != nil {
 		log.Error().Msgf("upload job file: job_id=%s error=%v", job.ID, err)
 
