@@ -17,9 +17,9 @@ type (
 	// uploading files to the object store, and sending jobs to the job queue.
 	InMemoryJobHandler struct {
 		form              *webforms.FormParser
+		dbStore           *dbjobs.PostgresJobStore
 		jobType           jobs.JobType
 		outputContentType string
-		dbStore           *dbjobs.PostgresJobStore
 	}
 )
 
@@ -85,9 +85,7 @@ func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc JobFunc) error {
 
 	for _, formFile := range formFiles {
 
-		userFile, err := userfiles.NewUserFile(
-			formFile.Filename,
-		).SetContent(formFile.Content).Err()
+		userFile, err := userfiles.NewInputUserFile(formFile).Err()
 
 		if err != nil {
 			return err
@@ -121,7 +119,7 @@ func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc JobFunc) error {
 	outputPath := outputPaths[0]
 	filename := path.Base(outputPath)
 
-	userFile, err := userfiles.NewUserFile(filename).SetOrigin(userfiles.FileOriginTemporary).Err()
+	userFile, err := userfiles.NewOutputUserFile(filename).Err()
 	if err != nil {
 		return err
 	}

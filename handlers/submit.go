@@ -101,9 +101,7 @@ func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 			return nil, err
 		}
 
-		userFile, err := userfiles.NewUserFile(
-			formFile.Filename,
-		).SetContent(formFile.Content).SetUser(jobUser).SetS3Object(s3Object).Err()
+		userFile, err := userfiles.NewInputUserFile(formFile).SetUser(jobUser).SetS3Object(s3Object).Err()
 		if err != nil {
 			return nil, err
 		}
