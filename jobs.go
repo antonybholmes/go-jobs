@@ -29,9 +29,9 @@ type (
 
 		Type JobType `json:"type,omitempty"`
 
-		Message   string `json:"message,omitempty"`
-		ClientIP  string `json:"clientIP,omitempty"`
-		UserAgent string `json:"userAgent,omitempty"`
+		ErrorMessage string `json:"errorMessage,omitempty"`
+		ClientIP     string `json:"clientIP,omitempty"`
+		UserAgent    string `json:"userAgent,omitempty"`
 
 		// The S3 bucket where job files are stored.
 		// This is not exposed in the JSON representation since users

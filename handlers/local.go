@@ -245,7 +245,9 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 
 func (p *LocalFileJobProcessor) sendJobError(ctx context.Context, job *jobs.Job, err error) error {
 	errorJob := job.ChangeStatus(jobs.JobStatusError)
-	errorJob.Message = err.Error()
+	errorJob.ErrorMessage = err.Error()
+
+	log.Error().Str("jobId", job.ID.String()).Str("msg", errorJob.ErrorMessage).Err(err).Msg("Job encountered an error")
 
 	// if err := p.jobQueue.SendJob(ctx, newJob); err != nil {
 	// 	log.Error().Str("jobId", job.ID).Err(err).Msg("Failed to send error job to queue")
@@ -256,8 +258,6 @@ func (p *LocalFileJobProcessor) sendJobError(ctx context.Context, job *jobs.Job,
 		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
 		return err
 	}
-
-	log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Sending error job to queue")
 
 	return nil
 }

@@ -94,6 +94,7 @@ const (
 
 	UpdateJobStatusSql = `UPDATE jobs.jobs SET 
 			status = @status, 
+			error_message = @error_message, 
 			updated_at = NOW() 
 		WHERE id = @id::uuid`
 
@@ -116,6 +117,7 @@ const (
 			j.name,
 			j.type, 
 			j.status,
+			j.error_message,
 			j.created_at,
 			j.updated_at
 		FROM jobs.jobs j
@@ -141,6 +143,7 @@ const (
 			j.status,
 			j.client_ip::text,
 			j.user_agent,
+			j.error_message,
 			j.created_at,
 			j.updated_at
 		FROM jobs.jobs j
@@ -242,8 +245,9 @@ func (s *PostgresJobStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) e
 	defer tx.Rollback(context.Background())
 
 	args := pgx.NamedArgs{
-		"id":     job.ID,
-		"status": job.Status,
+		"id":            job.ID,
+		"status":        job.Status,
+		"error_message": job.ErrorMessage,
 	}
 
 	var sql string
@@ -269,7 +273,7 @@ func (s *PostgresJobStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) e
 		}
 	}
 
-	log.Debug().Msgf("Inserting job with args: %v", args)
+	log.Debug().Msgf("Inserting job with args: %v", args["error_message"])
 
 	// For idempotency, job will fail insert if we try to insert a duplicate job ID.
 	_, err = tx.Exec(ctx,
@@ -423,6 +427,7 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 				&job.Name,
 				&job.Type,
 				&job.Status,
+				&job.ErrorMessage,
 				&job.CreatedAt,
 				&job.UpdatedAt); err != nil {
 				return fmt.Errorf("scan job: %w", err)
@@ -498,8 +503,6 @@ func (s *PostgresJobStore) AdminSearchJobs(ctx context.Context,
 		}
 		defer rows.Close()
 
-		log.Debug().Msgf("admin listing jobs for admin, page %v, query %s", params["page"], AdminSearchJobsSql)
-
 		for rows.Next() {
 			var userID *uuid.UUID
 			var userEmail *string
@@ -515,6 +518,7 @@ func (s *PostgresJobStore) AdminSearchJobs(ctx context.Context,
 				&job.Status,
 				&job.ClientIP,
 				&job.UserAgent,
+				&job.ErrorMessage,
 				&job.CreatedAt,
 				&job.UpdatedAt); err != nil {
 				return fmt.Errorf("scan job: %w", err)

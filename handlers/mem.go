@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"path"
 
 	"github.com/antonybholmes/go-jobs"
@@ -113,14 +114,20 @@ func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc JobFunc) error {
 
 	if err != nil {
 		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to process local file")
+
+		h.sendJobError(c.Request.Context(), job, err)
+
 		return err
 	}
 
 	outputPath := outputPaths[0]
 	filename := path.Base(outputPath)
 
-	userFile, err := userfiles.NewOutputUserFile(filename).Err()
+	userFile, err := userfiles.NewOutputUserFile(filename).SetOrigin(userfiles.FileOriginTemporary).Err()
 	if err != nil {
+
+		h.sendJobError(c.Request.Context(), job, err)
+
 		return err
 	}
 
@@ -161,6 +168,18 @@ func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc JobFunc) error {
 	// automatically so this isn't necessary to do manually here.
 	//os.Remove(localPath)
 	//os.Remove(outputPath)
+
+	return nil
+}
+
+func (p *InMemoryJobHandler) sendJobError(ctx context.Context, job *jobs.Job, err error) error {
+	errorJob := job.ChangeStatus(jobs.JobStatusError)
+	errorJob.ErrorMessage = err.Error()
+
+	if err := p.dbStore.UpdateJobStatus(ctx, errorJob); err != nil {
+		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
+		return err
+	}
 
 	return nil
 }
