@@ -58,7 +58,10 @@ func (s *PostgresRunStore) Pool() *pgxpool.Pool {
 	return s.Store.Pool()
 }
 
-// FlushJobs processes jobs from the outbox, sends them to the job queue, and deletes them from the outbox.
+// FlushJobs processes jobs from the outbox, sends them to the job queue.
+// Jobs are marked as published in the outbox after being sent to their worker queues
+// to avoid dispatching the same job again on subsequent flushes. This allows jobs
+// to be retried if dispatching fails.
 func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 	tx, err := s.Pool().Begin(ctx)
 	if err != nil {
@@ -127,15 +130,6 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 		// 	return fmt.Errorf("mark job %s published: %w", job.ID, err)
 		// }
 
-		// We can update the outbox entry to mark it as published
-		if _, err := tx.Exec(ctx,
-			UpdateOutboxJobSql,
-			pgx.NamedArgs{
-				"job_id": job.ID,
-			}); err != nil {
-			return fmt.Errorf("mark job %s published: %w", job.ID, err)
-		}
-
 		// Update the job status in the database to reflect that it has been dispatched
 		if _, err := tx.Exec(ctx,
 			UpdateJobStatusSql,
@@ -145,6 +139,15 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 				"error_message": "",
 			}); err != nil {
 			return fmt.Errorf("update job status to dispatched for job %s: %w", job.ID, err)
+		}
+
+		// We can update the outbox entry to mark it as published
+		if _, err := tx.Exec(ctx,
+			UpdateOutboxJobSql,
+			pgx.NamedArgs{
+				"job_id": job.ID,
+			}); err != nil {
+			return fmt.Errorf("mark job %s published: %w", job.ID, err)
 		}
 	}
 
