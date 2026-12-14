@@ -30,6 +30,7 @@ type (
 	}
 )
 
+// NewSubmitJobConsumer creates a new instance of SubmitJobConsumer with the provided dependencies.
 func NewSubmitJobConsumer(sqsConsumer *awsweb.SQSConsumer,
 	sqsClient *sqs.Client,
 	s3Store *awsweb.S3Store,

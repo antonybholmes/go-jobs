@@ -1,0 +1,10 @@
+- Follow idiomatic Go (Effective Go) and keep functions small, flat, and readable.
+- Prefer the Go standard library over third-party dependencies unless explicitly asked.
+- Never silently swallow errors; wrap errors with context using fmt.Errorf("...: %w", err).
+- Do not add obvious comments explaining what syntax does; only comment non-obvious intent.
+- Do not begin comments with the name of the function itself.
+- When editing code, only modify the exact lines requested. Never refactor unrelated functions or leave placeholder comments.
+- Do not modify production .go files unless explicitly asked to edit them.
+- When writing tests, only create or update \*\_test.go files.
+- Use standard library testing only (no testify or external libraries) with table-driven tests and t.Run.
+- Focus tests on edge cases, boundary conditions, zero values, nil inputs, and error paths.

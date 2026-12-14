@@ -98,6 +98,22 @@ const (
 			updated_at = NOW() 
 		WHERE id = @id::uuid`
 
+	UpdateErrorJobStatusSql = `UPDATE jobs.jobs SET 
+			status = 'submitted', 
+			error_message = '', 
+			updated_at = NOW() 
+		WHERE 
+			(@is_admin::boolean OR user_id = @user_id::uuid) AND
+			id = @id::uuid AND 
+			status = 'error'`
+
+	UpdateErrorJobOutboxSql = `UPDATE jobs.outbox SET 
+			published_at = NULL,
+			updated_at = NOW() 
+		WHERE 
+			job_id = @id::uuid AND 
+			published_at IS NOT NULL`
+
 	InsertJobFileSql = `INSERT INTO jobs.files 
 		(job_id, role, file_id)
 		VALUES 
@@ -112,28 +128,7 @@ const (
 
 	// Search jobs for a specific user with optional filters for job types and age.
 	// This will exclude jobs that have been soft deleted.
-	SearchUserJobsSql = `SELECT 
-			j.id,
-			j.name,
-			j.type, 
-			j.status,
-			j.error_message,
-			j.created_at,
-			j.updated_at
-		FROM jobs.jobs j
-		WHERE 
-			j.user_id = @user_id::uuid AND 
-			j.deleted_at IS NULL AND 
-			(@types::text[] IS NULL OR j.type = ANY(@types::text[])) AND
-			-- no older than 30 days
-			(@max_age_days < 0 OR j.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))
-		ORDER BY
-			-- order by creation date and status e.g. submitted, dispatched, running, completed, failed
-			j.created_at DESC,
-			j.status DESC
-		LIMIT @limit OFFSET @offset`
-
-	AdminSearchJobsSql = `SELECT 
+	SearchJobsSql = `SELECT 
 			u.id as user_id,
 			u.email as user_email,
 			u.name as user_name,
@@ -149,15 +144,42 @@ const (
 		FROM jobs.jobs j
 		LEFT JOIN users u ON j.user_id = u.id
 		WHERE 
+			(@is_admin::boolean OR j.user_id = @user_id::uuid) AND 
+			j.deleted_at IS NULL AND 
 			(@types::text[] IS NULL OR j.type = ANY(@types::text[])) AND
 			-- no older than 30 days
 			(@max_age_days < 0 OR j.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))
 		ORDER BY
 			-- order by creation date and status e.g. submitted, dispatched, running, completed, failed
 			j.created_at DESC,
-			j.user_id DESC,
 			j.status DESC
 		LIMIT @limit OFFSET @offset`
+
+	// AdminSearchJobsSql = `SELECT
+	// 		u.id as user_id,
+	// 		u.email as user_email,
+	// 		u.name as user_name,
+	// 		j.id,
+	// 		j.name,
+	// 		j.type,
+	// 		j.status,
+	// 		j.client_ip::text,
+	// 		j.user_agent,
+	// 		j.error_message,
+	// 		j.created_at,
+	// 		j.updated_at
+	// 	FROM jobs.jobs j
+	// 	LEFT JOIN users u ON j.user_id = u.id
+	// 	WHERE
+	// 		(@types::text[] IS NULL OR j.type = ANY(@types::text[])) AND
+	// 		-- no older than 30 days
+	// 		(@max_age_days < 0 OR j.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))
+	// 	ORDER BY
+	// 		-- order by creation date and status e.g. submitted, dispatched, running, completed, failed
+	// 		j.created_at DESC,
+	// 		j.user_id DESC,
+	// 		j.status DESC
+	// 	LIMIT @limit OFFSET @offset`
 
 	ListJobFilesSql = `SELECT
 			jf.job_id AS job_id,
@@ -237,76 +259,111 @@ func (s *PostgresJobStore) SetMaxAgeDays(maxAgeDays int) *PostgresJobStore {
 // If you update a job that has not been submitted yet, it will throw an error.
 func (s *PostgresJobStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) error {
 
-	tx, err := s.UserS3DB.Pool().Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin job transaction: %w", err)
-	}
+	tx := sysdb.NewTxRun(s.Pool())
 
-	defer tx.Rollback(context.Background())
+	if err := tx.RunTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 
-	args := pgx.NamedArgs{
-		"id":            job.ID,
-		"status":        job.Status,
-		"error_message": job.ErrorMessage,
-	}
-
-	var sql string
-
-	// We need only basic job info
-	sql = UpdateJobStatusSql
-
-	if job.Status == jobs.JobStatusSubmitted {
-		sql = InsertJobSql
-
-		// Insertions need extra fields for new jobs
-		args["name"] = job.Name
-		args["type"] = job.Type
-		args["client_ip"] = job.ClientIP
-		args["user_agent"] = job.UserAgent
-		args["created_at"] = job.CreatedAt
-		args["updated_at"] = job.UpdatedAt
-		args["user_id"] = nil
-
-		// User ids are optional in jobs
-		if job.User != nil {
-			args["user_id"] = job.User.ID
+		args := pgx.NamedArgs{
+			"id":            job.ID,
+			"status":        job.Status,
+			"error_message": job.ErrorMessage,
 		}
+
+		var sql string
+
+		// We need only basic job info
+		sql = UpdateJobStatusSql
+
+		if job.Status == jobs.JobStatusSubmitted {
+			sql = InsertJobSql
+
+			// Insertions need extra fields for new jobs
+			args["name"] = job.Name
+			args["type"] = job.Type
+			args["client_ip"] = job.ClientIP
+			args["user_agent"] = job.UserAgent
+			args["created_at"] = job.CreatedAt
+			args["updated_at"] = job.UpdatedAt
+			args["user_id"] = nil
+
+			// User ids are optional in jobs
+			if job.User != nil {
+				args["user_id"] = job.User.ID
+			}
+		}
+
+		log.Debug().Msgf("Inserting job with args: %v", args["error_message"])
+
+		// For idempotency, job will fail insert if we try to insert a duplicate job ID.
+		_, err := tx.Exec(ctx,
+			sql,
+			args)
+
+		if err != nil {
+			log.Error().Err(err).Msg("Failed to insert job")
+			return fmt.Errorf("insert job: %w", err)
+		}
+
+		log.Debug().Msgf("Inserting job files: %v", job.Files)
+
+		// Insert job files associated with the job
+		err = s.InsertJobFiles(ctx, tx, job)
+
+		if err != nil {
+			log.Error().Err(err).Msg("Failed to insert job files")
+			return fmt.Errorf("update job file: %w", err)
+		}
+
+		// Insert the job into the outbox for processing
+		_, err = tx.Exec(ctx, InsertOutboxJobSql,
+			pgx.NamedArgs{
+				"job_id": job.ID,
+			})
+
+		if err != nil {
+			return fmt.Errorf("insert outbox message: %w", err)
+		}
+
+		return nil
+	}); err != nil {
+		return fmt.Errorf("run job transaction: %w", err)
 	}
 
-	log.Debug().Msgf("Inserting job with args: %v", args["error_message"])
+	return nil
+}
 
-	// For idempotency, job will fail insert if we try to insert a duplicate job ID.
-	_, err = tx.Exec(ctx,
-		sql,
-		args)
+// Retry error job. Admins can retry any job; users can only retry their own jobs.
+// JobID is required. If IsAdmin is false, UserID is required and the UserID must match the job's owner.
+// If isAdmin is true, UserID can be nil, but it is ignored even if supplied.
+func (s *PostgresJobStore) RetryJob(ctx context.Context, jobID uuid.UUID, userID *uuid.UUID, isAdmin bool) error {
 
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to insert job")
-		return fmt.Errorf("insert job: %w", err)
-	}
+	tx := sysdb.NewTxRun(s.Pool())
 
-	log.Debug().Msgf("Inserting job files: %v", job.Files)
+	if err := tx.RunTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 
-	// Insert job files associated with the job
-	err = s.InsertJobFiles(ctx, tx, job)
+		args := pgx.NamedArgs{
+			"id":       jobID,
+			"user_id":  userID,
+			"is_admin": isAdmin,
+		}
 
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to insert job files")
-		return fmt.Errorf("update job file: %w", err)
-	}
+		tag, err := tx.Exec(ctx, UpdateErrorJobStatusSql, args)
+		if err != nil {
+			return fmt.Errorf("retry job: %w", err)
+		}
 
-	// Insert the job into the outbox for processing
-	_, err = tx.Exec(ctx, InsertOutboxJobSql,
-		pgx.NamedArgs{
-			"job_id": job.ID,
-		})
+		if tag.RowsAffected() == 0 {
+			return fmt.Errorf("retry job: job not found or not eligible for retry")
+		}
 
-	if err != nil {
-		return fmt.Errorf("insert outbox message: %w", err)
-	}
+		_, err = tx.Exec(ctx, UpdateErrorJobOutboxSql, args)
+		if err != nil {
+			return fmt.Errorf("retry job outbox: %w", err)
+		}
 
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit job transaction: %w", err)
+		return nil
+	}); err != nil {
+		return fmt.Errorf("run job transaction: %w", err)
 	}
 
 	return nil
@@ -366,95 +423,97 @@ func (s *PostgresJobStore) DeleteJobs(ctx context.Context, jobIDs []uuid.UUID) e
 // List all jobs for a given user.
 // Page size will be clamped to the range [1, PageSize].
 // Page numbers start at 1.
+// func (s *PostgresJobStore) SearchJobs(ctx context.Context,
+// 	userID uuid.UUID,
+// 	jobTypes []string,
+// 	page *sysdb.RecordPage) (*JobSearchResult, error) {
+
+// 	if page == nil {
+// 		page = sysdb.DefaultRecordPage
+// 	}
+
+// 	params := pgx.NamedArgs{
+// 		"user_id":      userID,
+// 		"max_age_days": s.MaxAgeDays,
+// 	}
+
+// 	stats, err := s.countJobs(ctx,
+// 		CountUserJobsSql,
+// 		params,
+// 		page,
+// 	)
+
+// 	if err != nil {
+// 		return nil, fmt.Errorf("count jobs: %w", err)
+// 	}
+
+// 	params = pgx.NamedArgs{
+// 		"user_id":      userID,
+// 		"max_age_days": s.MaxAgeDays,
+// 		"limit":        page.PageSize,
+// 		"offset":       (page.Page - 1) * page.PageSize,
+// 	}
+
+// 	if len(jobTypes) > 0 {
+// 		params["types"] = jobTypes
+// 	}
+
+// 	txRun := sysdb.NewTxRun(s.Pool())
+
+// 	jobList := make([]*jobs.Job, 0)
+
+// 	if err := txRun.RunTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+
+// 		rows, err := tx.Query(ctx,
+// 			SearchUserJobsSql,
+// 			params,
+// 		)
+
+// 		if err != nil {
+// 			return fmt.Errorf("list jobs: %w, sql: %s", err, SearchUserJobsSql)
+// 		}
+// 		defer rows.Close()
+
+// 		//log.Debug().Msgf("listing jobs for user %s, page %v, query %s", params["user_id"], params["page"], sql)
+
+// 		for rows.Next() {
+
+// 			var job jobs.Job
+
+// 			if err := rows.Scan(&job.ID,
+// 				&job.Name,
+// 				&job.Type,
+// 				&job.Status,
+// 				&job.ErrorMessage,
+// 				&job.CreatedAt,
+// 				&job.UpdatedAt); err != nil {
+// 				return fmt.Errorf("scan job: %w", err)
+// 			}
+
+// 			jobList = append(jobList, &job)
+// 		}
+
+// 		if err := rows.Err(); err != nil {
+// 			log.Debug().Msgf("error listing jobs: %v", err)
+// 			return fmt.Errorf("list jobs: %w", err)
+// 		}
+
+// 		// get all files for all jobs and allocate to each job
+
+// 		return s.addJobFilesToJobsTx(ctx, tx, jobList)
+// 	}); err != nil {
+// 		return nil, fmt.Errorf("search jobs tx: %w", err)
+// 	}
+
+// 	results := NewJobSearchResult(jobList, stats)
+
+// 	return results, nil
+// }
+
 func (s *PostgresJobStore) SearchJobs(ctx context.Context,
-	userID uuid.UUID,
 	jobTypes []string,
-	page *sysdb.RecordPage) (*JobSearchResult, error) {
-
-	if page == nil {
-		page = sysdb.DefaultRecordPage
-	}
-
-	params := pgx.NamedArgs{
-		"user_id":      userID,
-		"max_age_days": s.MaxAgeDays,
-	}
-
-	stats, err := s.countJobs(ctx,
-		CountUserJobsSql,
-		params,
-		page,
-	)
-
-	if err != nil {
-		return nil, fmt.Errorf("count jobs: %w", err)
-	}
-
-	params = pgx.NamedArgs{
-		"user_id":      userID,
-		"max_age_days": s.MaxAgeDays,
-		"limit":        page.PageSize,
-		"offset":       (page.Page - 1) * page.PageSize,
-	}
-
-	if len(jobTypes) > 0 {
-		params["types"] = jobTypes
-	}
-
-	txRun := sysdb.NewTxRun(s.Pool())
-
-	jobList := make([]*jobs.Job, 0)
-
-	if err := txRun.RunTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
-
-		rows, err := tx.Query(ctx,
-			SearchUserJobsSql,
-			params,
-		)
-
-		if err != nil {
-			return fmt.Errorf("list jobs: %w, sql: %s", err, SearchUserJobsSql)
-		}
-		defer rows.Close()
-
-		//log.Debug().Msgf("listing jobs for user %s, page %v, query %s", params["user_id"], params["page"], sql)
-
-		for rows.Next() {
-
-			var job jobs.Job
-
-			if err := rows.Scan(&job.ID,
-				&job.Name,
-				&job.Type,
-				&job.Status,
-				&job.ErrorMessage,
-				&job.CreatedAt,
-				&job.UpdatedAt); err != nil {
-				return fmt.Errorf("scan job: %w", err)
-			}
-
-			jobList = append(jobList, &job)
-		}
-
-		if err := rows.Err(); err != nil {
-			log.Debug().Msgf("error listing jobs: %v", err)
-			return fmt.Errorf("list jobs: %w", err)
-		}
-
-		// get all files for all jobs and allocate to each job
-
-		return s.addJobFilesToJobsTx(ctx, tx, jobList)
-	}); err != nil {
-		return nil, fmt.Errorf("search jobs tx: %w", err)
-	}
-
-	results := NewJobSearchResult(jobList, stats)
-
-	return results, nil
-}
-
-func (s *PostgresJobStore) AdminSearchJobs(ctx context.Context,
-	jobTypes []string,
+	userID *uuid.UUID,
+	isAdmin bool,
 	page *sysdb.RecordPage) (*JobSearchResult, error) {
 
 	if page == nil {
@@ -464,6 +523,8 @@ func (s *PostgresJobStore) AdminSearchJobs(ctx context.Context,
 	// first count records
 
 	params := pgx.NamedArgs{
+		"user_id":      userID,
+		"is_admin":     isAdmin,
 		"max_age_days": s.MaxAgeDays,
 	}
 
@@ -478,6 +539,8 @@ func (s *PostgresJobStore) AdminSearchJobs(ctx context.Context,
 	}
 
 	params = pgx.NamedArgs{
+		"user_id":      userID,
+		"is_admin":     isAdmin,
 		"max_age_days": s.MaxAgeDays,
 		"limit":        page.PageSize,
 		"offset":       (page.Page - 1) * page.PageSize,
@@ -494,12 +557,12 @@ func (s *PostgresJobStore) AdminSearchJobs(ctx context.Context,
 	if err := txRun.RunTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 
 		rows, err := tx.Query(ctx,
-			AdminSearchJobsSql,
+			SearchJobsSql,
 			params,
 		)
 
 		if err != nil {
-			return fmt.Errorf("list jobs: %w, sql: %s", err, AdminSearchJobsSql)
+			return fmt.Errorf("list jobs: %w, sql: %s", err, SearchJobsSql)
 		}
 		defer rows.Close()
 
@@ -525,7 +588,7 @@ func (s *PostgresJobStore) AdminSearchJobs(ctx context.Context,
 			}
 
 			// Add the job user to the job if present
-			if userID != nil {
+			if isAdmin && userID != nil {
 				job.User = &users.User{
 					ID:    *userID,
 					Email: *userEmail,

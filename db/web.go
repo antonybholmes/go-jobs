@@ -54,32 +54,32 @@ func (s *PostgresWebStore) JobFileOneHourPresignedUrl(ctx context.Context,
 	return signedURL, nil
 }
 
-func (s *PostgresWebStore) SearchJobs(ctx context.Context, userID uuid.UUID, jobTypes []string,
-	page *sysdb.RecordPage) (*JobSearchResult, error) {
-	results, err := s.JobDBStore.SearchJobs(ctx, userID, jobTypes, page)
+// func (s *PostgresWebStore) SearchJobs(ctx context.Context, userID uuid.UUID, jobTypes []string,
+// 	page *sysdb.RecordPage) (*JobSearchResult, error) {
+// 	results, err := s.JobDBStore.SearchJobs(ctx, jobTypes, &userID, false, page)
 
-	if err != nil {
-		return nil, fmt.Errorf("list jobs: %w", err)
-	}
+// 	if err != nil {
+// 		return nil, fmt.Errorf("list jobs: %w", err)
+// 	}
 
-	return results, nil
-}
+// 	return results, nil
+// }
 
-func (s *PostgresWebStore) AdminSearchJobs(ctx context.Context, jobTypes []string,
-	page *sysdb.RecordPage) (*JobSearchResult, error) {
-	results, err := s.JobDBStore.AdminSearchJobs(ctx, jobTypes, page)
+// func (s *PostgresWebStore) AdminSearchJobs(ctx context.Context, jobTypes []string,
+// 	page *sysdb.RecordPage) (*JobSearchResult, error) {
+// 	results, err := s.JobDBStore.SearchJobs(ctx, jobTypes, nil, true, page)
 
-	if err != nil {
-		return nil, fmt.Errorf("list jobs: %w", err)
-	}
+// 	if err != nil {
+// 		return nil, fmt.Errorf("list jobs: %w", err)
+// 	}
 
-	return results, nil
-}
+// 	return results, nil
+// }
 
-func (s *PostgresWebStore) UserDeleteJob(ctx context.Context, userID uuid.UUID, jobID uuid.UUID) error {
-	return s.JobDBStore.UserDeleteJob(ctx, userID, jobID)
-}
+// func (s *PostgresWebStore) UserDeleteJob(ctx context.Context, userID uuid.UUID, jobID uuid.UUID) error {
+// 	return s.JobDBStore.UserDeleteJob(ctx, userID, jobID)
+// }
 
-func (s *PostgresWebStore) UserDeleteJobs(ctx context.Context, userID uuid.UUID, jobIDs []uuid.UUID) error {
-	return s.JobDBStore.UserDeleteJobs(ctx, userID, jobIDs)
-}
+// func (s *PostgresWebStore) UserDeleteJobs(ctx context.Context, userID uuid.UUID, jobIDs []uuid.UUID) error {
+// 	return s.JobDBStore.UserDeleteJobs(ctx, userID, jobIDs)
+// }
