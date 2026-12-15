@@ -5,10 +5,8 @@ import (
 	"fmt"
 	"uuid"
 
-	"github.com/antonybholmes/go-jobs"
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
 
-	sysdb "github.com/antonybholmes/go-sys/db"
 	"github.com/antonybholmes/go-sys/log"
 	"github.com/antonybholmes/go-web"
 )
@@ -21,10 +19,10 @@ type (
 
 	WebStore interface {
 		JobFileOneHourPresignedUrl(ctx context.Context, userID uuid.UUID, jobFileID uuid.UUID) (*web.SignedURL, error)
-		SearchJobs(ctx context.Context, userID uuid.UUID, jobTypes []string, page *sysdb.RecordPage) ([]*jobs.Job, error)
-		SearchAllJobs(ctx context.Context, jobTypes []string, page *sysdb.RecordPage) ([]*jobs.Job, error)
-		UserDeleteJob(ctx context.Context, userID uuid.UUID, jobID uuid.UUID) error
-		UserDeleteJobs(ctx context.Context, userID uuid.UUID, jobIDs []uuid.UUID) error
+		//SearchJobs(ctx context.Context, isAdmin bool, userIDs []uuid.UUID, jobTypes []string, maxAgeDays int, page *sysdb.RecordPage) ([]*jobs.Job, error)
+		//SearchAllJobs(ctx context.Context, jobTypes []string, page *sysdb.RecordPage) ([]*jobs.Job, error)
+		//UserDeleteJob(ctx context.Context, userID uuid.UUID, jobID uuid.UUID) error
+		//UserDeleteJobs(ctx context.Context, userID uuid.UUID, jobIDs []uuid.UUID) error
 	}
 )
 

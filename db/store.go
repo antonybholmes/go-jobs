@@ -22,8 +22,7 @@ type (
 	TypeID int
 
 	PostgresJobStore struct {
-		UserS3DB   *awsdb.UserS3DBStore
-		MaxAgeDays int
+		UserS3DB *awsdb.UserS3DBStore
 	}
 
 	JobSearchResult struct {
@@ -37,8 +36,8 @@ type (
 		JobCompleted(ctx context.Context, jobID string) error
 		JobError(ctx context.Context, jobID string) error
 		//CountJobs(ctx context.Context, userID string, types []jobs.JobType, maxAgeDays int) (int, error)
-		SearchJobs(ctx context.Context, userID string, types []jobs.JobType, maxAgeDays int, page *sysdb.RecordPage) (*JobSearchResult, error)
-		AdminSearchJobs(ctx context.Context, types []jobs.JobType, maxAgeDays int, page *sysdb.RecordPage) (*JobSearchResult, error)
+		SearchJobs(ctx context.Context, isAdmin bool, userIDs []uuid.UUID, types []jobs.JobType, maxAgeDays int, page *sysdb.RecordPage) (*JobSearchResult, error)
+		//AdminSearchJobs(ctx context.Context, types []jobs.JobType, maxAgeDays int, page *sysdb.RecordPage) (*JobSearchResult, error)
 		UserDeleteJob(ctx context.Context, userID string, jobID string) error
 		UserDeleteJobs(ctx context.Context, userID string, jobIDs []string) error
 	}
@@ -46,22 +45,6 @@ type (
 
 const (
 	MaxAgeDays = 30
-
-	// Count all jobs for a specific user, excluding soft deleted jobs.
-	// Count all jobs for all users, excluding soft deleted jobs.
-	CountUserJobsSql = `SELECT 
-			COUNT(j.id) 
-		FROM jobs.jobs j
-		WHERE 
-			j.user_id = @user_id::uuid AND 
-			j.deleted_at IS NULL AND 
-			(@types::text[] IS NULL OR j.type = ANY(@types::text[]))`
-
-	CountAllJobsSql = `SELECT 
-			COUNT(j.id) 
-		FROM jobs.jobs j
-		WHERE 
-			(@types::text[] IS NULL OR j.type = ANY(@types::text[]))`
 
 	// If job already exists, update its status.
 	InsertJobSql = `INSERT INTO jobs.jobs
@@ -98,7 +81,9 @@ const (
 			updated_at = NOW() 
 		WHERE id = @id::uuid`
 
-	// Update the status of a job that is in error state, incrementing the retry count and resetting the error message.
+	// Update the status of a job that is in error state,
+	// incrementing the retry count and resetting the error message.
+	// Retries are allowed from error or completed states.
 	RetryJobSql = `UPDATE jobs.jobs SET 
 			status = 'submitted',
 			retry_count = retry_count + 1,
@@ -107,7 +92,7 @@ const (
 		WHERE 
 			(@is_admin::boolean OR user_id = @user_id::uuid) AND
 			id = @id::uuid AND 
-			status = 'error'`
+			(status = 'error' OR status = 'completed')`
 
 	RetryJobOutboxSql = `UPDATE jobs.outbox SET 
 			published_at = NULL,
@@ -128,6 +113,32 @@ const (
 		FROM jobs.jobs
 		WHERE jobs.id = @id::uuid`
 
+	// Count all jobs for a specific user, excluding soft deleted jobs.
+	// Count all jobs for all users, excluding soft deleted jobs.
+	// CountUserJobsSql = `SELECT
+	// 		COUNT(j.id)
+	// 	FROM jobs.jobs j
+	// 	WHERE
+	// 		j.user_id = @user_id::uuid AND
+	// 		j.deleted_at IS NULL AND
+	// 		(@types::text[] IS NULL OR j.type = ANY(@types::text[]))`
+
+	// CountAllJobsSql = `SELECT
+	// 		COUNT(j.id)
+	// 	FROM jobs.jobs j
+	// 	WHERE
+	// 		(@types::text[] IS NULL OR j.type = ANY(@types::text[]))`
+
+	CountJobsSql = `SELECT 
+			COUNT(j.id)
+		FROM jobs.jobs j
+		WHERE 
+			(CARDINALITY(@user_ids::uuid[]) = 0 OR j.user_id = ANY(@user_ids::uuid[])) AND 
+			(CARDINALITY(@types::text[]) = 0 OR j.type = ANY(@types::text[])) AND
+			(@keep_deleted::boolean OR j.deleted_at IS NULL) AND
+			-- no older than 30 days
+			(@max_age_days < 0 OR j.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))`
+
 	// Search jobs for a specific user with optional filters for job types and age.
 	// This will exclude jobs that have been soft deleted.
 	SearchJobsSql = `SELECT 
@@ -147,9 +158,9 @@ const (
 		FROM jobs.jobs j
 		LEFT JOIN users u ON j.user_id = u.id
 		WHERE 
-			(@is_admin::boolean OR j.user_id = @user_id::uuid) AND 
-			j.deleted_at IS NULL AND 
-			(@types::text[] IS NULL OR j.type = ANY(@types::text[])) AND
+			(CARDINALITY(@user_ids::uuid[]) = 0 OR j.user_id = ANY(@user_ids::uuid[])) AND 
+			(CARDINALITY(@types::text[]) = 0 OR j.type = ANY(@types::text[])) AND
+			(@keep_deleted::boolean OR j.deleted_at IS NULL) AND
 			-- no older than 30 days
 			(@max_age_days < 0 OR j.created_at >= NOW() - (@max_age_days * INTERVAL '1 day'))
 		ORDER BY
@@ -242,20 +253,12 @@ func NewJobSearchResult(jobs []*jobs.Job, stats *sysdb.RecordStats) *JobSearchRe
 
 func NewPostgresStore(db *awsdb.UserS3DBStore) *PostgresJobStore {
 	return &PostgresJobStore{
-		UserS3DB:   db,
-		MaxAgeDays: MaxAgeDays,
+		UserS3DB: db,
 	}
 }
 
 func (s *PostgresJobStore) Pool() *pgxpool.Pool {
 	return s.UserS3DB.Pool()
-}
-
-// SetMaxAgeDays sets the maximum age of jobs and files to be considered.
-// A negative value disables the filter.
-func (s *PostgresJobStore) SetMaxAgeDays(maxAgeDays int) *PostgresJobStore {
-	s.MaxAgeDays = maxAgeDays
-	return s
 }
 
 // Updates the job status, inserting the job if it has not been submitted yet.
@@ -513,10 +516,16 @@ func (s *PostgresJobStore) DeleteJobs(ctx context.Context, jobIDs []uuid.UUID) e
 // 	return results, nil
 // }
 
+// SearchJobs searches for jobs, optionally filtering by user IDs and job types.
+// Admins can search across all users; non-admins are restricted to the supplied user IDs.
+// Deleted jobs are excluded unless keepDeleted is true.
+// maxAgeDays controls the age filter in days, typically users see last 30 days, and page controls pagination.
 func (s *PostgresJobStore) SearchJobs(ctx context.Context,
-	jobTypes []string,
-	userID *uuid.UUID,
 	isAdmin bool,
+	userIDs []uuid.UUID,
+	jobTypes []string,
+	keepDeleted bool,
+	maxAgeDays int,
 	page *sysdb.RecordPage) (*JobSearchResult, error) {
 
 	if page == nil {
@@ -526,38 +535,31 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 	// first count records
 
 	params := pgx.NamedArgs{
-		"user_id":      userID,
 		"is_admin":     isAdmin,
-		"max_age_days": s.MaxAgeDays,
-	}
-
-	stats, err := s.countJobs(ctx,
-		CountAllJobsSql,
-		params,
-		page,
-	)
-
-	if err != nil {
-		return nil, fmt.Errorf("count jobs: %w", err)
-	}
-
-	params = pgx.NamedArgs{
-		"user_id":      userID,
-		"is_admin":     isAdmin,
-		"max_age_days": s.MaxAgeDays,
+		"user_ids":     userIDs,
+		"types":        jobTypes,
+		"keep_deleted": keepDeleted,
+		"max_age_days": maxAgeDays,
 		"limit":        page.PageSize,
 		"offset":       (page.Page - 1) * page.PageSize,
 	}
 
-	if len(jobTypes) > 0 {
-		params["types"] = jobTypes
-	}
+	var count int
+	jobList := make([]*jobs.Job, 0, 10)
 
-	txRun := sysdb.NewTxRun(s.Pool())
-
-	jobList := make([]*jobs.Job, 0)
+	txRun := sysdb.NewTxRun(s.Pool()).ReadOnly(true)
 
 	if err := txRun.RunTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+
+		if err := tx.QueryRow(ctx, CountJobsSql, params).Scan(&count); err != nil {
+			return fmt.Errorf("count jobs: %w", err)
+		}
+
+		//pages := (count + pageSize - 1) / pageSize
+
+		if len(jobTypes) > 0 {
+			params["types"] = jobTypes
+		}
 
 		rows, err := tx.Query(ctx,
 			SearchJobsSql,
@@ -610,32 +612,37 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 
 		// get all files for all jobs and allocate to each job
 
-		return s.addJobFilesToJobsTx(ctx, tx, jobList)
+		if err := s.addJobFilesToJobsTx(ctx, tx, jobList); err != nil {
+			return fmt.Errorf("add job files: %w", err)
+		}
+
+		return nil
 	}); err != nil {
 		return nil, fmt.Errorf("search jobs tx: %w", err)
 	}
 
+	stats := sysdb.NewRecordStats(count, page.PageSize)
 	results := NewJobSearchResult(jobList, stats)
 
 	return results, nil
 }
 
-func (s *PostgresJobStore) countJobs(ctx context.Context,
-	sql string,
-	params pgx.NamedArgs,
-	page *sysdb.RecordPage) (*sysdb.RecordStats, error) {
-	var count int
-	if err := s.Pool().QueryRow(ctx, sql, params).Scan(&count); err != nil {
-		return nil, fmt.Errorf("count jobs: %w", err)
-	}
+// func (s *PostgresJobStore) countJobs(ctx context.Context,
+// 	sql string,
+// 	params pgx.NamedArgs,
+// 	page *sysdb.RecordPage) (*sysdb.RecordStats, error) {
+// 	var count int
+// 	if err := s.Pool().QueryRow(ctx, sql, params).Scan(&count); err != nil {
+// 		return nil, fmt.Errorf("count jobs: %w", err)
+// 	}
 
-	//pages := (count + pageSize - 1) / pageSize
+// 	//pages := (count + pageSize - 1) / pageSize
 
-	stats := sysdb.NewRecordStats(count, page.PageSize)
+// 	stats := sysdb.NewRecordStats(count, page.PageSize)
 
-	return stats, nil
+// 	return stats, nil
 
-}
+// }
 
 // Adds the associated job files to each job in the job list within the given transaction.
 func (s *PostgresJobStore) addJobFilesToJobsTx(ctx context.Context,
