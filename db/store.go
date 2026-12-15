@@ -98,16 +98,18 @@ const (
 			updated_at = NOW() 
 		WHERE id = @id::uuid`
 
-	UpdateErrorJobStatusSql = `UPDATE jobs.jobs SET 
-			status = 'submitted', 
-			error_message = '', 
+	// Update the status of a job that is in error state, incrementing the retry count and resetting the error message.
+	RetryJobSql = `UPDATE jobs.jobs SET 
+			status = 'submitted',
+			retry_count = retry_count + 1,
+			error_message = '',
 			updated_at = NOW() 
 		WHERE 
 			(@is_admin::boolean OR user_id = @user_id::uuid) AND
 			id = @id::uuid AND 
 			status = 'error'`
 
-	UpdateErrorJobOutboxSql = `UPDATE jobs.outbox SET 
+	RetryJobOutboxSql = `UPDATE jobs.outbox SET 
 			published_at = NULL,
 			updated_at = NOW() 
 		WHERE 
@@ -347,7 +349,7 @@ func (s *PostgresJobStore) RetryJob(ctx context.Context, jobID uuid.UUID, userID
 			"is_admin": isAdmin,
 		}
 
-		tag, err := tx.Exec(ctx, UpdateErrorJobStatusSql, args)
+		tag, err := tx.Exec(ctx, RetryJobSql, args)
 		if err != nil {
 			return fmt.Errorf("retry job: %w", err)
 		}
@@ -356,7 +358,7 @@ func (s *PostgresJobStore) RetryJob(ctx context.Context, jobID uuid.UUID, userID
 			return fmt.Errorf("retry job: job not found or not eligible for retry")
 		}
 
-		_, err = tx.Exec(ctx, UpdateErrorJobOutboxSql, args)
+		_, err = tx.Exec(ctx, RetryJobOutboxSql, args)
 		if err != nil {
 			return fmt.Errorf("retry job outbox: %w", err)
 		}
