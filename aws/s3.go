@@ -152,5 +152,8 @@ func MakeS3JobKey(job *jobs.Job) (string, error) {
 		return "", fmt.Errorf("no user provided")
 	}
 
-	return path.Join("users", job.User.ID.String(), string(job.Type), job.ID.String()), nil
+	// get datePath as YYYY/MM/DD
+	datePath := job.CreatedAt.Format("2006/01/02")
+
+	return path.Join("users", job.User.ID.String(), string(job.Type), datePath, job.ID.String()), nil
 }

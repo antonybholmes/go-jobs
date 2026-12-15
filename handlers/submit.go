@@ -14,6 +14,7 @@ import (
 	"github.com/antonybholmes/go-web"
 	awsweb "github.com/antonybholmes/go-web/aws"
 	webforms "github.com/antonybholmes/go-web/forms"
+	webquery "github.com/antonybholmes/go-web/query"
 	"github.com/gin-gonic/gin"
 )
 
@@ -57,7 +58,7 @@ func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 		return nil, err
 	}
 
-	name, err = web.ValidParam(name)
+	name, err = webquery.ValidateValue(name)
 	if err != nil {
 		return nil, err
 	}
