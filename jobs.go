@@ -32,6 +32,7 @@ type (
 		ErrorMessage string `json:"errorMessage,omitempty"`
 		ClientIP     string `json:"clientIP,omitempty"`
 		UserAgent    string `json:"userAgent,omitempty"`
+		RetryCount   int    `json:"retryCount,omitempty"`
 
 		// The S3 bucket where job files are stored.
 		// This is not exposed in the JSON representation since users

@@ -140,6 +140,7 @@ const (
 			j.status,
 			j.client_ip::text,
 			j.user_agent,
+			j.retry_count,
 			j.error_message,
 			j.created_at,
 			j.updated_at
@@ -583,6 +584,7 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 				&job.Status,
 				&job.ClientIP,
 				&job.UserAgent,
+				&job.RetryCount,
 				&job.ErrorMessage,
 				&job.CreatedAt,
 				&job.UpdatedAt); err != nil {
