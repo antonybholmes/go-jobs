@@ -544,6 +544,8 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 		"offset":       (page.Page - 1) * page.PageSize,
 	}
 
+	log.Debug().Msgf("searching jobs with params: %+v", params)
+
 	var count int
 	jobList := make([]*jobs.Job, 0, 10)
 
