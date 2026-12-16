@@ -341,7 +341,7 @@ func (s *PostgresJobStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) e
 // Retry error job. Admins can retry any job; users can only retry their own jobs.
 // JobID is required. If IsAdmin is false, UserID is required and the UserID must match the job's owner.
 // If isAdmin is true, UserID can be nil, but it is ignored even if supplied.
-func (s *PostgresJobStore) RetryJob(ctx context.Context, jobID uuid.UUID, userID *uuid.UUID, isAdmin bool) error {
+func (s *PostgresJobStore) RetryJob(ctx context.Context, isAdmin bool, jobID uuid.UUID, userID *uuid.UUID) error {
 
 	tx := sysdb.NewTxRun(s.Pool())
 
