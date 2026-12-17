@@ -532,6 +532,11 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 		page = sysdb.DefaultRecordPage
 	}
 
+	// Non admins must supply their own user name only
+	if !isAdmin && len(userIDs) != 1 {
+		return nil, fmt.Errorf("non-admin users must supply their own user ID")
+	}
+
 	// first count records
 
 	params := pgx.NamedArgs{
@@ -542,6 +547,10 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 		"max_age_days": maxAgeDays,
 		"limit":        page.PageSize,
 		"offset":       (page.Page - 1) * page.PageSize,
+	}
+
+	if len(jobTypes) > 0 {
+		params["types"] = jobTypes
 	}
 
 	log.Debug().Msgf("searching jobs with params: %+v", params)
@@ -555,12 +564,6 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 
 		if err := tx.QueryRow(ctx, CountJobsSql, params).Scan(&count); err != nil {
 			return fmt.Errorf("count jobs: %w", err)
-		}
-
-		//pages := (count + pageSize - 1) / pageSize
-
-		if len(jobTypes) > 0 {
-			params["types"] = jobTypes
 		}
 
 		rows, err := tx.Query(ctx,
