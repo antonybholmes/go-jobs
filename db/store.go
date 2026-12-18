@@ -14,7 +14,7 @@ import (
 	awsuser "github.com/antonybholmes/go-users/aws"
 	awsdb "github.com/antonybholmes/go-users/db/aws"
 	userfiles "github.com/antonybholmes/go-users/files"
-	"github.com/antonybholmes/go-web"
+	webforms "github.com/antonybholmes/go-web/forms"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -602,7 +602,7 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 			// Add the job user to the job if present
 			if isAdmin && userID != nil && userEmail != nil {
 
-				email, err := web.ParseEmailAddress(*userEmail)
+				email, err := webforms.ParseEmailAddress(*userEmail)
 				if err != nil {
 					return fmt.Errorf("parse user email: %w", err)
 				}

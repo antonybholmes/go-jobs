@@ -6,6 +6,7 @@ import (
 	"uuid"
 
 	"github.com/antonybholmes/go-web"
+	webforms "github.com/antonybholmes/go-web/forms"
 )
 
 type (
@@ -23,8 +24,8 @@ type (
 		Job       *Job                     `json:"job,omitempty"`
 		Links     map[string]web.SignedURL `json:"links,omitempty"`
 		Name      string                   `json:"name,omitempty"`
-		To        *web.EmailAddress        `json:"to"`
-		From      *web.EmailAddress        `json:"from"`
+		To        *webforms.EmailAddress   `json:"to"`
+		From      *webforms.EmailAddress   `json:"from"`
 		EmailType EmailType                `json:"type"`
 		TTL       string                   `json:"ttl,omitempty"`
 		Mode      string                   `json:"mode,omitempty"`
