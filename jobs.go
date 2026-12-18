@@ -24,23 +24,15 @@ type (
 
 	// Job represents a unit of work to be processed.
 	Job struct {
+		User         *users.User `json:"user,omitempty"`
+		Type         JobType     `json:"type,omitempty"`
+		ErrorMessage string      `json:"errorMessage,omitempty"`
+		ClientIP     string      `json:"clientIP,omitempty"`
+		UserAgent    string      `json:"userAgent,omitempty"`
+		Status       JobStatus   `json:"status,omitempty"`
 		sysdb.UUIDEntity
-		User *users.User `json:"user,omitempty"`
-
-		Type JobType `json:"type,omitempty"`
-
-		ErrorMessage string `json:"errorMessage,omitempty"`
-		ClientIP     string `json:"clientIP,omitempty"`
-		UserAgent    string `json:"userAgent,omitempty"`
-		RetryCount   int    `json:"retryCount,omitempty"`
-
-		// The S3 bucket where job files are stored.
-		// This is not exposed in the JSON representation since users
-		// do not need to see the underlying storage details.
-		//Bucket    string     `json:"bucket,omitempty"`
-		Status JobStatus `json:"status,omitempty"`
-
-		Files []*JobFile `json:"jobFiles,omitempty"`
+		Files      []*JobFile `json:"jobFiles,omitempty"`
+		RetryCount int        `json:"retryCount,omitempty"`
 	}
 
 	// MailQueue defines the interface for sending mail items to a queue
