@@ -23,8 +23,8 @@ type (
 		Job       *Job                     `json:"job,omitempty"`
 		Links     map[string]web.SignedURL `json:"links,omitempty"`
 		Name      string                   `json:"name,omitempty"`
-		To        string                   `json:"to"`
-		From      string                   `json:"from"`
+		To        *web.EmailAddress        `json:"to"`
+		From      *web.EmailAddress        `json:"from"`
 		EmailType EmailType                `json:"type"`
 		TTL       string                   `json:"ttl,omitempty"`
 		Mode      string                   `json:"mode,omitempty"`
