@@ -8,9 +8,9 @@ import (
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
 	"github.com/antonybholmes/go-sys/log"
 
+	"github.com/antonybholmes/go-users"
 	userfiles "github.com/antonybholmes/go-users/files"
 	"github.com/antonybholmes/go-users/middleware"
-	"github.com/antonybholmes/go-users/token"
 	"github.com/antonybholmes/go-web"
 	awsweb "github.com/antonybholmes/go-web/aws"
 	webforms "github.com/antonybholmes/go-web/forms"
@@ -79,7 +79,7 @@ func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 	// defer cleanup to ensure files are closed on all return paths.
 	defer cleanup()
 
-	jobUser, err := token.BasicUserFromJwtUser(jwtUser)
+	jobUser, err := users.BasicUserFromJWTUser(jwtUser)
 	if err != nil {
 		return nil, err
 	}
