@@ -12,7 +12,7 @@ import (
 	"github.com/antonybholmes/go-sys/log"
 	"github.com/antonybholmes/go-users"
 	awsuser "github.com/antonybholmes/go-users/aws"
-	awsdb "github.com/antonybholmes/go-users/db/aws"
+	files "github.com/antonybholmes/go-users/files"
 	userfiles "github.com/antonybholmes/go-users/files"
 	webforms "github.com/antonybholmes/go-web/forms"
 	"github.com/jackc/pgx/v5"
@@ -23,7 +23,7 @@ type (
 	TypeID int
 
 	PostgresJobStore struct {
-		UserS3DB *awsdb.UserS3DBStore
+		UserS3DB *files.UserS3DBStore
 	}
 
 	JobSearchResult struct {
@@ -252,7 +252,7 @@ func NewJobSearchResult(jobs []*jobs.Job, stats *sysdb.RecordStats) *JobSearchRe
 	}
 }
 
-func NewPostgresStore(db *awsdb.UserS3DBStore) *PostgresJobStore {
+func NewPostgresStore(db *files.UserS3DBStore) *PostgresJobStore {
 	return &PostgresJobStore{
 		UserS3DB: db,
 	}
