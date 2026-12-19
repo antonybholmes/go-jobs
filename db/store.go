@@ -268,7 +268,7 @@ func (s *PostgresJobStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) e
 
 	tx := sysdb.NewTxRun(s.Pool())
 
-	if err := tx.RunTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	if err := tx.Run(ctx, func(ctx context.Context, tx pgx.Tx) error {
 
 		args := pgx.NamedArgs{
 			"id":            job.ID,
@@ -346,7 +346,7 @@ func (s *PostgresJobStore) RetryJob(ctx context.Context, isAdmin bool, jobID uui
 
 	tx := sysdb.NewTxRun(s.Pool())
 
-	if err := tx.RunTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	if err := tx.Run(ctx, func(ctx context.Context, tx pgx.Tx) error {
 
 		args := pgx.NamedArgs{
 			"id":       jobID,
@@ -561,7 +561,7 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 
 	txRun := sysdb.NewTxRun(s.Pool()).ReadOnly(true)
 
-	if err := txRun.RunTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	if err := txRun.Run(ctx, func(ctx context.Context, tx pgx.Tx) error {
 
 		if err := tx.QueryRow(ctx, CountJobsSql, params).Scan(&count); err != nil {
 			return fmt.Errorf("count jobs: %w", err)
