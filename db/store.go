@@ -11,7 +11,7 @@ import (
 	sysdb "github.com/antonybholmes/go-sys/db"
 	"github.com/antonybholmes/go-sys/log"
 	"github.com/antonybholmes/go-users"
-	awsuser "github.com/antonybholmes/go-users/aws"
+
 	files "github.com/antonybholmes/go-users/files"
 	userfiles "github.com/antonybholmes/go-users/files"
 	webforms "github.com/antonybholmes/go-web/forms"
@@ -721,7 +721,7 @@ func (s *PostgresJobStore) addJobFilesToJobsTx(ctx context.Context,
 		// Don't set the S3 object if the id is set to the zero UUID.
 		if s3ObjectID != nil && *s3ObjectID != uuid.Nil() {
 			// Also attach file to s3 object
-			file.S3Object = &awsuser.UserS3Object{ID: *s3ObjectID,
+			file.S3Object = &files.UserS3Object{ID: *s3ObjectID,
 				Key:       *s3ObjectKey,
 				CreatedAt: *s3CreatedAt, UpdatedAt: *s3UpdatedAt}
 		}
@@ -786,7 +786,7 @@ func (s *PostgresJobStore) FindJobFileById(ctx context.Context,
 	}
 
 	if s3ObjectID != nil && *s3ObjectID != uuid.Nil() {
-		file.S3Object = &awsuser.UserS3Object{ID: *s3ObjectID,
+		file.S3Object = &files.UserS3Object{ID: *s3ObjectID,
 			Key:       *s3ObjectKey,
 			CreatedAt: *s3CreatedAt, UpdatedAt: *s3UpdatedAt}
 	}

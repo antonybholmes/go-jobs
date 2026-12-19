@@ -13,7 +13,7 @@ import (
 	"github.com/antonybholmes/go-sys/log"
 
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
-	awsusers "github.com/antonybholmes/go-users/aws"
+
 	userfiles "github.com/antonybholmes/go-users/files"
 	"github.com/antonybholmes/go-web"
 
@@ -172,7 +172,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 		return err
 	}
 
-	s3Object, err := awsusers.NewS3Object(zipKey)
+	s3Object, err := userfiles.NewS3Object(zipKey)
 	if err != nil {
 		return err
 	}

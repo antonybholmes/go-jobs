@@ -7,7 +7,7 @@ import (
 	"github.com/antonybholmes/go-jobs/aws"
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
 	"github.com/antonybholmes/go-sys/log"
-	awsusers "github.com/antonybholmes/go-users/aws"
+
 	userfiles "github.com/antonybholmes/go-users/files"
 	"github.com/antonybholmes/go-users/middleware"
 	"github.com/antonybholmes/go-users/token"
@@ -97,7 +97,7 @@ func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 		}
 
 		// Create an s3Object with no bucket. Bucket is attached later by the job store.
-		s3Object, err := awsusers.NewS3Object(key)
+		s3Object, err := userfiles.NewS3Object(key)
 		if err != nil {
 			return nil, err
 		}
