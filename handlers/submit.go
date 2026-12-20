@@ -45,7 +45,7 @@ func NewSubmitJobHandler(jobType jobs.JobType,
 }
 
 func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
-	jwtUser, err := middleware.GetJwtUser(c)
+	jwtUser, err := middleware.GetJWTUser(c)
 
 	if err != nil {
 		c.Error(err)
