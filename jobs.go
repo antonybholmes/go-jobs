@@ -27,8 +27,8 @@ type (
 	Job struct {
 		User         *users.User        `json:"user,omitempty"`
 		Type         JobType            `json:"type,omitempty"`
-		ErrorMessage string             `json:"errorMessage,omitempty"`
-		ClientInfo   *client.ClientInfo `json:"clientInfo,omitempty"`
+		ErrorMessage string             `json:"error,omitempty"`
+		ClientInfo   *client.ClientInfo `json:"client,omitempty"`
 		Status       JobStatus          `json:"status,omitempty"`
 		sysdb.UUIDEntity
 		Files      []*JobFile `json:"jobFiles,omitempty"`

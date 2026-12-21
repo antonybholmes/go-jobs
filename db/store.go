@@ -151,7 +151,7 @@ const (
 			j.name,
 			j.type, 
 			j.status,
-			j.client_ip::text,
+			j.client_ip,
 			j.user_agent,
 			j.retry_count,
 			j.error_message,
