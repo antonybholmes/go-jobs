@@ -9,9 +9,9 @@ replace github.com/antonybholmes/go-web => ../go-web
 replace github.com/antonybholmes/go-sys => ../go-sys
 
 require (
-	github.com/antonybholmes/go-sys v0.0.0-20261215155314-0527c1a9ff07
-	github.com/antonybholmes/go-users v0.0.0-20261216205657-2de5aeb9edcf
-	github.com/antonybholmes/go-web v0.0.0-20261216202649-ecd507ece75f
+	github.com/antonybholmes/go-sys v0.0.0-20261221174702-1c6fde487aeb
+	github.com/antonybholmes/go-users v0.0.0-20261221180313-257a3531d0b3
+	github.com/antonybholmes/go-web v0.0.0-20261221174636-96a47656af0c
 	github.com/aws/aws-sdk-go-v2/service/sqs v1.55.2
 	github.com/gin-gonic/gin v1.12.0
 	github.com/jackc/pgx/v5 v5.13.0
@@ -31,7 +31,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.21.1 // indirect
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.86.2 // indirect
-	github.com/aws/smithy-go v1.31.2 // indirect
+	github.com/aws/smithy-go v1.32.0 // indirect
 	github.com/bytedance/gopkg v0.1.4 // indirect
 	github.com/bytedance/sonic v1.16.0 // indirect
 	github.com/bytedance/sonic/loader v0.5.3 // indirect
@@ -78,7 +78,7 @@ require (
 	go.uber.org/atomic v1.12.0 // indirect
 	golang.org/x/arch v0.34.0 // indirect
 	golang.org/x/crypto v0.62.0 // indirect
-	golang.org/x/exp v0.0.0-20261218190411-d2ce13eaf1d9 // indirect
+	golang.org/x/exp v0.0.0-20261221221335-b60be12c2001 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
