@@ -12,6 +12,7 @@ import (
 	"github.com/antonybholmes/go-sys/log"
 	"github.com/antonybholmes/go-users"
 
+	"github.com/antonybholmes/go-users/client"
 	files "github.com/antonybholmes/go-users/files"
 	userfiles "github.com/antonybholmes/go-users/files"
 	webforms "github.com/antonybholmes/go-web/forms"
@@ -287,8 +288,8 @@ func (s *PostgresJobStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) e
 			// Insertions need extra fields for new jobs
 			args["name"] = job.Name
 			args["type"] = job.Type
-			args["client_ip"] = job.ClientIP
-			args["user_agent"] = job.UserAgent
+			args["client_ip"] = job.ClientInfo.ClientIP
+			args["user_agent"] = job.ClientInfo.UserAgent
 			args["created_at"] = job.CreatedAt
 			args["updated_at"] = job.UpdatedAt
 			args["user_id"] = nil
@@ -581,7 +582,7 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 			var userID *uuid.UUID
 			var userEmail *string
 			var userName *string
-			var job jobs.Job
+			job := &jobs.Job{ClientInfo: &client.ClientInfo{}}
 
 			if err := rows.Scan(&userID,
 				&userEmail,
@@ -590,8 +591,8 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 				&job.Name,
 				&job.Type,
 				&job.Status,
-				&job.ClientIP,
-				&job.UserAgent,
+				&job.ClientInfo.ClientIP,
+				&job.ClientInfo.UserAgent,
 				&job.RetryCount,
 				&job.ErrorMessage,
 				&job.CreatedAt,
@@ -614,7 +615,7 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 				}
 			}
 
-			jobList = append(jobList, &job)
+			jobList = append(jobList, job)
 		}
 
 		if err := rows.Err(); err != nil {

@@ -7,6 +7,7 @@ import (
 
 	sysdb "github.com/antonybholmes/go-sys/db"
 	"github.com/antonybholmes/go-users"
+	"github.com/antonybholmes/go-users/client"
 	userfiles "github.com/antonybholmes/go-users/files"
 )
 
@@ -24,12 +25,11 @@ type (
 
 	// Job represents a unit of work to be processed.
 	Job struct {
-		User         *users.User `json:"user,omitempty"`
-		Type         JobType     `json:"type,omitempty"`
-		ErrorMessage string      `json:"errorMessage,omitempty"`
-		ClientIP     string      `json:"clientIP,omitempty"`
-		UserAgent    string      `json:"userAgent,omitempty"`
-		Status       JobStatus   `json:"status,omitempty"`
+		User         *users.User        `json:"user,omitempty"`
+		Type         JobType            `json:"type,omitempty"`
+		ErrorMessage string             `json:"errorMessage,omitempty"`
+		ClientInfo   *client.ClientInfo `json:"clientInfo,omitempty"`
+		Status       JobStatus          `json:"status,omitempty"`
 		sysdb.UUIDEntity
 		Files      []*JobFile `json:"jobFiles,omitempty"`
 		RetryCount int        `json:"retryCount,omitempty"`
@@ -91,19 +91,17 @@ func NewJobFile(file *userfiles.UserFile, fileType FileRole) *JobFile {
 func NewJob(
 	name string,
 	jobType JobType,
-	clientIP string,
-	userAgent string) *Job {
+	clientInfo *client.ClientInfo) *Job {
 	id := uuid.NewV7()
 
 	return &Job{
-		ID:        id,
-		Name:      name,
-		Type:      jobType,
-		ClientIP:  clientIP,
-		UserAgent: userAgent,
-		Status:    JobStatusSubmitted,
-		CreatedAt: time.Now().UTC(),
-		UpdatedAt: time.Now().UTC(),
+		ID:         id,
+		Name:       name,
+		Type:       jobType,
+		ClientInfo: clientInfo,
+		Status:     JobStatusSubmitted,
+		CreatedAt:  time.Now().UTC(),
+		UpdatedAt:  time.Now().UTC(),
 	}
 }
 

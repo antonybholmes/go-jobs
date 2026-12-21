@@ -8,6 +8,7 @@ import (
 	dbjobs "github.com/antonybholmes/go-jobs/db"
 
 	"github.com/antonybholmes/go-sys/log"
+	"github.com/antonybholmes/go-users/client"
 	userfiles "github.com/antonybholmes/go-users/files"
 	webforms "github.com/antonybholmes/go-web/forms"
 	"github.com/gin-gonic/gin"
@@ -78,11 +79,16 @@ func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc JobFunc) error {
 	// defer cleanup to ensure files are closed on all return paths.
 	defer cleanup()
 
+	clientInfo, err := client.NewClientInfo(c)
+
+	if err != nil {
+		return err
+	}
+
 	job := jobs.NewJob(
 		path.Base(formFiles[0].Filename),
 		h.jobType,
-		c.ClientIP(),
-		c.Request.UserAgent())
+		clientInfo)
 
 	for _, formFile := range formFiles {
 

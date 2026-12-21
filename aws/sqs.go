@@ -37,7 +37,7 @@ func (c *SQSJobConsumer) Consume(ctx context.Context,
 
 		messageID := awsweb.GetMessageID(message)
 
-		var m jobs.Job //QueueItem
+		var m jobs.Job
 
 		if err := json.Unmarshal([]byte(*message.Body), &m); err != nil {
 			return fmt.Errorf("decode message %s: %w", messageID, err)

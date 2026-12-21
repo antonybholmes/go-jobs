@@ -9,6 +9,7 @@ import (
 	"github.com/antonybholmes/go-sys/log"
 
 	"github.com/antonybholmes/go-users"
+	"github.com/antonybholmes/go-users/client"
 	userfiles "github.com/antonybholmes/go-users/files"
 	"github.com/antonybholmes/go-users/middleware"
 	"github.com/antonybholmes/go-web"
@@ -84,11 +85,15 @@ func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 		return nil, err
 	}
 
+	clientInfo, err := client.NewClientInfo(c)
+	if err != nil {
+		return nil, err
+	}
+
 	job := jobs.NewJob(
 		name,
 		h.jobType,
-		c.ClientIP(),
-		c.Request.UserAgent()).SetUser(jobUser)
+		clientInfo).SetUser(jobUser)
 
 	for _, formFile := range formFiles {
 		key, err := awsjobs.MakeS3InputKey(job, formFile.Filename)
