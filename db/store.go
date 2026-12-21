@@ -576,6 +576,7 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 		if err != nil {
 			return fmt.Errorf("list jobs: %w, sql: %s", err, SearchJobsSql)
 		}
+
 		defer rows.Close()
 
 		for rows.Next() {
