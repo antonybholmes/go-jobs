@@ -46,7 +46,8 @@ const (
 	UpdateOutboxJobSql = `UPDATE jobs.outbox SET published_at = now(), updated_at = now() WHERE job_id = @job_id::uuid`
 )
 
-func NewPostgresRunStore(postgresStore *PostgresJobStore, workerQueues map[jobs.JobType]*awsjobs.SQSJobQueue) *PostgresRunStore {
+func NewPostgresRunStore(postgresStore *PostgresJobStore,
+	workerQueues map[jobs.JobType]*awsjobs.SQSJobQueue) *PostgresRunStore {
 	return &PostgresRunStore{
 		Store:        postgresStore,
 		WorkerQueues: workerQueues,
