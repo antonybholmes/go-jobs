@@ -12,31 +12,31 @@ replace github.com/antonybholmes/go-sys => ../go-sys
 
 require (
 	github.com/antonybholmes/go-mail v0.0.0-00010101000000-000000000000
-	github.com/antonybholmes/go-sys v0.0.0-20261221174702-1c6fde487aeb
-	github.com/antonybholmes/go-users v0.0.0-20261221180313-257a3531d0b3
-	github.com/antonybholmes/go-web v0.0.0-20261221174636-96a47656af0c
-	github.com/aws/aws-sdk-go-v2/service/sqs v1.55.2
+	github.com/antonybholmes/go-sys v0.0.0-20261225235732-f3fe248be040
+	github.com/antonybholmes/go-users v0.0.0-20261226013623-0f0ca26e2f9f
+	github.com/antonybholmes/go-web v0.0.0-20261225213113-f50b8107b052
+	github.com/aws/aws-sdk-go-v2/service/sqs v1.55.3
 	github.com/gin-gonic/gin v1.12.0
-	github.com/jackc/pgx/v5 v5.13.0
+	github.com/jackc/pgx/v5 v5.14.0
 	github.com/jellydator/ttlcache/v3 v3.4.1
 )
 
 require (
 	github.com/MicahParks/jwkset v0.13.0 // indirect
-	github.com/aws/aws-sdk-go-v2 v1.51.1 // indirect
-	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.1 // indirect
-	github.com/aws/aws-sdk-go-v2/feature/cloudfront/sign v1.12.19 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.19 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.19 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.19 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.31 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.20 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.19 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.21.1 // indirect
-	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2 // indirect
-	github.com/aws/aws-sdk-go-v2/service/ssm v1.86.2 // indirect
-	github.com/aws/smithy-go v1.32.0 // indirect
-	github.com/bytedance/gopkg v0.1.4 // indirect
+	github.com/aws/aws-sdk-go-v2 v1.51.2 // indirect
+	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.2 // indirect
+	github.com/aws/aws-sdk-go-v2/feature/cloudfront/sign v1.12.20 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.20 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.20 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.32 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.21 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.20 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.21.2 // indirect
+	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.3 // indirect
+	github.com/aws/aws-sdk-go-v2/service/ssm v1.86.3 // indirect
+	github.com/aws/smithy-go v1.32.1 // indirect
+	github.com/bytedance/gopkg v0.2.0 // indirect
 	github.com/bytedance/sonic v1.16.0 // indirect
 	github.com/bytedance/sonic/loader v0.5.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -63,8 +63,8 @@ require (
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.2 // indirect
-	github.com/oschwald/geoip2-golang/v2 v2.5.0 // indirect
-	github.com/oschwald/maxminddb-golang/v2 v2.10.0 // indirect
+	github.com/oschwald/geoip2-golang/v2 v2.6.1 // indirect
+	github.com/oschwald/maxminddb-golang/v2 v2.10.1 // indirect
 	github.com/panjf2000/ants v1.3.0 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
