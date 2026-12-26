@@ -91,7 +91,6 @@ func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc JobFunc) error {
 		clientInfo)
 
 	for _, formFile := range formFiles {
-
 		userFile, err := userfiles.NewInputUserFile(formFile).Err()
 
 		if err != nil {
@@ -131,7 +130,6 @@ func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc JobFunc) error {
 
 	userFile, err := userfiles.NewOutputUserFile(filename).SetOrigin(userfiles.FileOriginTemporary).Err()
 	if err != nil {
-
 		h.sendJobError(c.Request.Context(), job, err)
 
 		return err

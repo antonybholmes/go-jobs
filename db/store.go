@@ -603,7 +603,6 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 
 			// Add the job user to the job if present
 			if isAdmin && userID != nil && userEmail != nil {
-
 				email, err := webforms.ParseEmailAddress(*userEmail)
 				if err != nil {
 					return fmt.Errorf("parse user email: %w", err)
@@ -640,23 +639,6 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 
 	return results, nil
 }
-
-// func (s *PostgresJobStore) countJobs(ctx context.Context,
-// 	sql string,
-// 	params pgx.NamedArgs,
-// 	page *sysdb.RecordPage) (*sysdb.RecordStats, error) {
-// 	var count int
-// 	if err := s.Pool().QueryRow(ctx, sql, params).Scan(&count); err != nil {
-// 		return nil, fmt.Errorf("count jobs: %w", err)
-// 	}
-
-// 	//pages := (count + pageSize - 1) / pageSize
-
-// 	stats := sysdb.NewRecordStats(count, page.PageSize)
-
-// 	return stats, nil
-
-// }
 
 // Adds the associated job files to each job in the job list within the given transaction.
 func (s *PostgresJobStore) addJobFilesToJobsTx(ctx context.Context,
@@ -807,15 +789,13 @@ func (s *PostgresJobStore) InsertJobFiles(ctx context.Context,
 	}
 
 	for _, jobFile := range job.Files {
-
 		log.Debug().Msgf("Inserting job file: %v, file: %v", jobFile, jobFile.File)
 
 		// The s3 object is inserted using the bucket
 		// defined in the s3db. it will ignore any bucket info
 		// already in the job. when the job file is reconstructed
 		// from the db, it will be correctly associated with its bucket
-		err := s.UserS3DB.InsertS3ObjectTx(ctx, tx, jobFile.File)
-		if err != nil {
+		if err := s.UserS3DB.InsertS3ObjectTx(ctx, tx, jobFile.File); err != nil {
 			return fmt.Errorf("insert object: %w", err)
 		}
 
@@ -826,11 +806,9 @@ func (s *PostgresJobStore) InsertJobFiles(ctx context.Context,
 			"origin":  jobFile.File.Origin,
 		}
 
-		_, err = tx.Exec(ctx,
+		if _, err := tx.Exec(ctx,
 			InsertJobFileSql,
-			params)
-
-		if err != nil {
+			params); err != nil {
 			return fmt.Errorf("insert job file: %w", err)
 		}
 	}

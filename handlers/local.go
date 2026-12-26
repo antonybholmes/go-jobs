@@ -14,6 +14,8 @@ import (
 
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
 
+	mailstore "github.com/antonybholmes/go-mail/store"
+
 	userfiles "github.com/antonybholmes/go-users/files"
 	"github.com/antonybholmes/go-web"
 
@@ -27,9 +29,9 @@ type (
 		s3JobStore      *awsjobs.S3JobStore
 		cloudFrontStore *awsweb.CloudFrontStore
 		jobDBStore      *dbjobs.PostgresJobStore
-		EmailQueue      jobs.MailQueue
-		prefix          string
-		tmpDir          string
+		//EmailQueue      jobs.MailQueue
+		prefix string
+		tmpDir string
 	}
 )
 
@@ -38,7 +40,7 @@ func NewLocalFileJobProcessor(s3ObjectStore *userfiles.UserFileS3ObjectStore,
 	s3JobStore *awsjobs.S3JobStore,
 	jobDBStore *dbjobs.PostgresJobStore,
 	cloudFrontStore *awsweb.CloudFrontStore,
-	emailQueue jobs.MailQueue,
+	//emailQueue jobs.MailQueue,
 	prefix string,
 	tmpDir string,
 
@@ -48,9 +50,9 @@ func NewLocalFileJobProcessor(s3ObjectStore *userfiles.UserFileS3ObjectStore,
 		s3JobStore:      s3JobStore,
 		cloudFrontStore: cloudFrontStore,
 		jobDBStore:      jobDBStore,
-		EmailQueue:      emailQueue,
-		prefix:          prefix,
-		tmpDir:          tmpDir,
+		//EmailQueue:      emailQueue,
+		prefix: prefix,
+		tmpDir: tmpDir,
 	}
 }
 
@@ -87,7 +89,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 			return fmt.Errorf("create mail item for job %s: %w", job.ID, err)
 		}
 
-		if err := p.EmailQueue.SendMail(ctx, mailItem); err != nil {
+		if err := mailstore.SendMail(ctx, mailItem); err != nil {
 			return fmt.Errorf("send email for job %s: %w", job.ID, err)
 		}
 	}
@@ -230,7 +232,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 		},
 	}
 
-	if err := p.EmailQueue.SendMail(ctx, mailItem); err != nil {
+	if err := mailstore.SendMail(ctx, mailItem); err != nil {
 		return fmt.Errorf("send email for job %s: %w", job.ID, err)
 	}
 

@@ -6,9 +6,12 @@ replace github.com/antonybholmes/go-users => ../go-users
 
 replace github.com/antonybholmes/go-web => ../go-web
 
+replace github.com/antonybholmes/go-mail => ../go-mail
+
 replace github.com/antonybholmes/go-sys => ../go-sys
 
 require (
+	github.com/antonybholmes/go-mail v0.0.0-00010101000000-000000000000
 	github.com/antonybholmes/go-sys v0.0.0-20261221174702-1c6fde487aeb
 	github.com/antonybholmes/go-users v0.0.0-20261221180313-257a3531d0b3
 	github.com/antonybholmes/go-web v0.0.0-20261221174636-96a47656af0c
