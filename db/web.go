@@ -7,7 +7,7 @@ import (
 
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
 
-	"github.com/antonybholmes/go-sys/log"
+	"github.com/antonybholmes/go-sys/env"
 	"github.com/antonybholmes/go-web"
 )
 
@@ -42,7 +42,7 @@ func (s *PostgresWebStore) JobFileOneHourPresignedUrl(ctx context.Context,
 		return nil, fmt.Errorf("generate presigned URL: %w", err)
 	}
 
-	log.Debug().Msgf("generating presigned URL for job file %s, S3 object %s", jobFileID, jobFile.File.S3Object.Key)
+	env.Debug().Msgf("generating presigned URL for job file %s, S3 object %s", jobFileID, jobFile.File.S3Object.Key)
 
 	signedURL, err := s.CloudFrontJobStore.OneHourPresignedUrl(jobFile)
 	if err != nil {

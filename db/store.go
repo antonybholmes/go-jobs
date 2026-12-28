@@ -9,7 +9,7 @@ import (
 
 	"github.com/antonybholmes/go-jobs"
 	sysdb "github.com/antonybholmes/go-sys/db"
-	"github.com/antonybholmes/go-sys/log"
+	"github.com/antonybholmes/go-sys/env"
 	"github.com/antonybholmes/go-users"
 
 	"github.com/antonybholmes/go-users/client"
@@ -300,7 +300,7 @@ func (s *PostgresJobStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) e
 			}
 		}
 
-		log.Debug().Msgf("Inserting job with args: %v", args["error_message"])
+		env.Debug().Msgf("Inserting job with args: %v", args["error_message"])
 
 		// For idempotency, job will fail insert if we try to insert a duplicate job ID.
 		_, err := tx.Exec(ctx,
@@ -308,17 +308,17 @@ func (s *PostgresJobStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) e
 			args)
 
 		if err != nil {
-			log.Error().Err(err).Msg("Failed to insert job")
+			env.Error().Err(err).Msg("Failed to insert job")
 			return fmt.Errorf("insert job: %w", err)
 		}
 
-		log.Debug().Msgf("Inserting job files: %v", job.Files)
+		env.Debug().Msgf("Inserting job files: %v", job.Files)
 
 		// Insert job files associated with the job
 		err = s.InsertJobFiles(ctx, tx, job)
 
 		if err != nil {
-			log.Error().Err(err).Msg("Failed to insert job files")
+			env.Error().Err(err).Msg("Failed to insert job files")
 			return fmt.Errorf("update job file: %w", err)
 		}
 
@@ -555,7 +555,7 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 		params["types"] = jobTypes
 	}
 
-	log.Debug().Msgf("searching jobs with params: %+v", params)
+	env.Debug().Msgf("searching jobs with params: %+v", params)
 
 	var count int
 	jobList := make([]*jobs.Job, 0, 10)
@@ -619,7 +619,7 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 		}
 
 		if err := rows.Err(); err != nil {
-			log.Debug().Msgf("error listing jobs: %v", err)
+			env.Debug().Msgf("error listing jobs: %v", err)
 			return fmt.Errorf("list jobs: %w", err)
 		}
 
@@ -732,7 +732,7 @@ func (s *PostgresJobStore) FindJobFileById(ctx context.Context,
 		//"max_age_days": s.MaxAgeDays,
 	}
 
-	log.Debug().Msgf("finding job file for user %s, file %s, query %s, params %v", userID, jobFileID, JobFileSql, params)
+	env.Debug().Msgf("finding job file for user %s, file %s, query %s, params %v", userID, jobFileID, JobFileSql, params)
 
 	row := s.Pool().QueryRow(ctx,
 		JobFileSql,
@@ -789,7 +789,7 @@ func (s *PostgresJobStore) InsertJobFiles(ctx context.Context,
 	}
 
 	for _, jobFile := range job.Files {
-		log.Debug().Msgf("Inserting job file: %v, file: %v", jobFile, jobFile.File)
+		env.Debug().Msgf("Inserting job file: %v, file: %v", jobFile, jobFile.File)
 
 		// The s3 object is inserted using the bucket
 		// defined in the s3db. it will ignore any bucket info

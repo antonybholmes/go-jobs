@@ -7,7 +7,7 @@ import (
 
 	"github.com/antonybholmes/go-jobs"
 
-	"github.com/antonybholmes/go-sys/log"
+	"github.com/antonybholmes/go-sys/env"
 	awsweb "github.com/antonybholmes/go-web/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
@@ -63,7 +63,7 @@ func (queue *SQSJobQueue) SendJob(ctx context.Context, job *jobs.Job) error {
 
 	//qi := jobs.JobQueueItem{Job: job, Type: jobs.JobQueueItemTypeSubmit}
 
-	log.Debug().Msgf("sending job %s of type %s", job.ID, job.Status)
+	env.Debug().Msgf("sending job %s of type %s", job.ID, job.Status)
 
 	body, err := json.Marshal(job)
 

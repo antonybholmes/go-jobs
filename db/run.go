@@ -7,7 +7,7 @@ import (
 
 	"github.com/antonybholmes/go-jobs"
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
-	"github.com/antonybholmes/go-sys/log"
+	"github.com/antonybholmes/go-sys/env"
 	"github.com/antonybholmes/go-users"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -110,7 +110,7 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 	}
 
 	for _, job := range jobList {
-		log.Debug().Msgf("dispatching %v", job.ID)
+		env.Debug().Msgf("dispatching %v", job.ID)
 
 		workerQueue, ok := s.WorkerQueues[job.Type]
 		if !ok {
@@ -118,7 +118,7 @@ func (s *PostgresRunStore) FlushJobs(ctx context.Context) error {
 		}
 
 		if err := workerQueue.SendJob(ctx, job); err != nil {
-			log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
+			env.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
 			return err
 		}
 

@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/antonybholmes/go-jobs"
+	"github.com/antonybholmes/go-sys/env"
 	sysfiles "github.com/antonybholmes/go-sys/files"
-	"github.com/antonybholmes/go-sys/log"
 
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
 
@@ -69,7 +69,7 @@ func (p *LocalFileJobProcessor) ProcessFile(ctx context.Context, job *jobs.Job, 
 func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, handler JobFunc) error {
 
 	if len(job.Files) == 0 {
-		log.Debug().Msgf("No files in job %s", job.ID)
+		env.Debug().Msgf("No files in job %s", job.ID)
 		return nil
 	}
 
@@ -77,7 +77,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	startedJob := job.Started()
 
 	if err := p.jobDBStore.UpdateJobStatus(ctx, startedJob); err != nil {
-		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
+		env.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
 		return err
 	}
 
@@ -97,7 +97,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	// Create a local directory for the job files based on the job id, user and job type
 	localDir, err := MakeLocalDir(p.tmpDir, job)
 	if err != nil {
-		log.Debug().Str("jobId", job.ID.String()).Err(err).Msg("Failed to create local directory")
+		env.Debug().Str("jobId", job.ID.String()).Err(err).Msg("Failed to create local directory")
 		return err
 	}
 
@@ -113,13 +113,13 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 			return fmt.Errorf("no S3 object associated with job file")
 		}
 
-		log.Debug().Msgf("file %v %v", jobFile.ID, jobFile.File.S3Object.Key)
+		env.Debug().Msgf("file %v %v", jobFile.ID, jobFile.File.S3Object.Key)
 		localPath := filepath.Join(localDir, filepath.Base(jobFile.File.S3Object.Key))
 
 		_, err = p.s3JobStore.DownloadFile(ctx, jobFile, localPath)
 
 		if err != nil {
-			log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to download job file")
+			env.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to download job file")
 			return err
 		}
 
@@ -134,7 +134,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	outputPaths, err := handler(ctx, job, jobInputFiles, localDir, localPaths)
 
 	if err != nil {
-		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to process local file")
+		env.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to process local file")
 		return err
 	}
 
@@ -170,7 +170,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	fileSizeBytes, err := p.s3ObjectStore.S3Store.ZipAndUpload(ctx, zipKey, outputPaths)
 
 	if err != nil {
-		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to upload zip to S3")
+		env.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to upload zip to S3")
 		return err
 	}
 
@@ -185,7 +185,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 		return err
 	}
 
-	log.Debug().Str("jobId", job.ID.String()).Str("file", zipKey).Int64("size", fileSizeBytes).Msg("Uploaded output zip to S3")
+	env.Debug().Str("jobId", job.ID.String()).Str("file", zipKey).Int64("size", fileSizeBytes).Msg("Uploaded output zip to S3")
 
 	outputFile := jobs.NewJobFile(userFile, jobs.FileRoleOutput)
 
@@ -202,11 +202,11 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	// generate presigned URL for the output file
 	presignedURL, err := p.cloudFrontStore.OneHourPresignedURL(zipKey)
 	if err != nil {
-		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to generate presigned URL for output file")
+		env.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to generate presigned URL for output file")
 		return err
 	}
 
-	log.Debug().Msgf("new job %v", *completedJob)
+	env.Debug().Msgf("new job %v", *completedJob)
 
 	// if err := p.jobQueue.SendJob(ctx, newJob); err != nil {
 	// 	log.Error().Str("jobId", job.ID).Err(err).Msg("Failed to send job to queue")
@@ -214,7 +214,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 	// }
 
 	if err := p.jobDBStore.UpdateJobStatus(ctx, completedJob); err != nil {
-		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
+		env.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
 		return err
 	}
 
@@ -249,7 +249,7 @@ func (p *LocalFileJobProcessor) sendJobError(ctx context.Context, job *jobs.Job,
 	errorJob := job.ChangeStatus(jobs.JobStatusError)
 	errorJob.ErrorMessage = err.Error()
 
-	log.Error().Str("jobId", job.ID.String()).Str("msg", errorJob.ErrorMessage).Err(err).Msg("Job encountered an error")
+	env.Error().Str("jobId", job.ID.String()).Str("msg", errorJob.ErrorMessage).Err(err).Msg("Job encountered an error")
 
 	// if err := p.jobQueue.SendJob(ctx, newJob); err != nil {
 	// 	log.Error().Str("jobId", job.ID).Err(err).Msg("Failed to send error job to queue")
@@ -257,7 +257,7 @@ func (p *LocalFileJobProcessor) sendJobError(ctx context.Context, job *jobs.Job,
 	// }
 
 	if err := p.jobDBStore.UpdateJobStatus(ctx, errorJob); err != nil {
-		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
+		env.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
 		return err
 	}
 

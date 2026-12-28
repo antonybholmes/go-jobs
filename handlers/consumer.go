@@ -9,7 +9,7 @@ import (
 
 	"github.com/antonybholmes/go-jobs"
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
-	"github.com/antonybholmes/go-sys/log"
+	"github.com/antonybholmes/go-sys/env"
 	awsweb "github.com/antonybholmes/go-web/aws"
 )
 
@@ -91,8 +91,8 @@ func (c *RunJobConsumer) ConsumeJobs(ctx context.Context, handler JobFunc) error
 	consumer.Consume(ctx, func(ctx context.Context, job *jobs.Job) error {
 		// Process the job here
 
-		log.Debug().Msgf("Processing job: job ID: %v, status: %v, type: %v", job.ID, job.Status, job.Type)
-		log.Debug().Msgf("Processing job files: %v, length: %v", job.Files, len(job.Files))
+		env.Debug().Msgf("Processing job: job ID: %v, status: %v, type: %v", job.ID, job.Status, job.Type)
+		env.Debug().Msgf("Processing job files: %v, length: %v", job.Files, len(job.Files))
 		return c.processor.ProcessFile(ctx, job, handler)
 	})
 

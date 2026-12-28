@@ -7,7 +7,7 @@ import (
 	"github.com/antonybholmes/go-jobs"
 	dbjobs "github.com/antonybholmes/go-jobs/db"
 
-	"github.com/antonybholmes/go-sys/log"
+	"github.com/antonybholmes/go-sys/env"
 	"github.com/antonybholmes/go-users/client"
 	userfiles "github.com/antonybholmes/go-users/files"
 	webforms "github.com/antonybholmes/go-web/forms"
@@ -102,7 +102,7 @@ func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc JobFunc) error {
 			jobs.FileRoleInput,
 		)
 
-		log.Debug().Msgf("adding file to job: job_id=%s filename=%v",
+		env.Debug().Msgf("adding file to job: job_id=%s filename=%v",
 			job.ID, jobFile.File)
 
 		// add file to job
@@ -111,14 +111,14 @@ func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc JobFunc) error {
 	}
 
 	if err := h.dbStore.UpdateJobStatus(c.Request.Context(), job); err != nil {
-		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
+		env.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
 		return err
 	}
 
 	outputPaths, err := jobFunc(c.Request.Context(), job, job.InputFiles(), "", nil)
 
 	if err != nil {
-		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to process local file")
+		env.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to process local file")
 
 		h.sendJobError(c.Request.Context(), job, err)
 
@@ -148,7 +148,7 @@ func (h *InMemoryJobHandler) SubmitJob(c *gin.Context, jobFunc JobFunc) error {
 	completedJob.Files = []*jobs.JobFile{outputFile}
 
 	if err := h.dbStore.UpdateJobStatus(c.Request.Context(), completedJob); err != nil {
-		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
+		env.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
 		return err
 	}
 
@@ -181,7 +181,7 @@ func (p *InMemoryJobHandler) sendJobError(ctx context.Context, job *jobs.Job, er
 	errorJob.ErrorMessage = err.Error()
 
 	if err := p.dbStore.UpdateJobStatus(ctx, errorJob); err != nil {
-		log.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
+		env.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
 		return err
 	}
 

@@ -6,7 +6,7 @@ import (
 	"github.com/antonybholmes/go-jobs"
 	"github.com/antonybholmes/go-jobs/aws"
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
-	"github.com/antonybholmes/go-sys/log"
+	"github.com/antonybholmes/go-sys/env"
 
 	"github.com/antonybholmes/go-users"
 	"github.com/antonybholmes/go-users/client"
@@ -117,7 +117,7 @@ func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 			jobs.FileRoleInput,
 		)
 
-		log.Debug().Msgf("adding file to job: job_id=%s filename=%v",
+		env.Debug().Msgf("adding file to job: job_id=%s filename=%v",
 			job.ID, jobFile.File)
 
 		// add file to job
@@ -127,18 +127,18 @@ func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 
 	// Store the job files in files.s3_
 	if err := h.S3JobStore.UploadJobFiles(c.Request.Context(), job); err != nil {
-		log.Error().Msgf("upload job file: job_id=%s error=%v", job.ID, err)
+		env.Error().Msgf("upload job file: job_id=%s error=%v", job.ID, err)
 
 		// The upload failed, so remove any partially uploaded objects.
 		cleanup()
 		return nil, errors.New("file upload failed")
 	}
 
-	log.Debug().Msgf("sending job of type %s", job.Type)
+	env.Debug().Msgf("sending job of type %s", job.Type)
 
 	// Send the job to the queue
 	if err := h.jobQueue.SendJob(c.Request.Context(), job); err != nil {
-		log.Error().Msgf("send job to queue: job_id=%s error=%v", job.ID, err)
+		env.Error().Msgf("send job to queue: job_id=%s error=%v", job.ID, err)
 		cleanup()
 		return nil, errors.New("could not send job to queue")
 	}
