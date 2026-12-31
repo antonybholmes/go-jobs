@@ -11,7 +11,8 @@ import (
 	"github.com/antonybholmes/go-users"
 	"github.com/antonybholmes/go-users/client"
 	userfiles "github.com/antonybholmes/go-users/files"
-	"github.com/antonybholmes/go-users/middleware"
+	"github.com/antonybholmes/go-users/jwt"
+
 	"github.com/antonybholmes/go-web"
 	awsweb "github.com/antonybholmes/go-web/aws"
 	webforms "github.com/antonybholmes/go-web/forms"
@@ -46,7 +47,7 @@ func NewSubmitJobHandler(jobType jobs.JobType,
 }
 
 func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
-	jwtUser, err := middleware.GetJWTUser(c)
+	jwtUser, err := jwt.GetJWTUserFromContext(c)
 
 	if err != nil {
 		c.Error(err)
