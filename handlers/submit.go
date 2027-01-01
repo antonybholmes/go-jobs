@@ -8,10 +8,9 @@ import (
 	awsjobs "github.com/antonybholmes/go-jobs/aws"
 	"github.com/antonybholmes/go-sys/env"
 
-	"github.com/antonybholmes/go-users"
 	"github.com/antonybholmes/go-users/client"
 	userfiles "github.com/antonybholmes/go-users/files"
-	"github.com/antonybholmes/go-users/jwt"
+	"github.com/antonybholmes/go-users/session"
 
 	"github.com/antonybholmes/go-web"
 	awsweb "github.com/antonybholmes/go-web/aws"
@@ -47,15 +46,14 @@ func NewSubmitJobHandler(jobType jobs.JobType,
 }
 
 func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
-	jwtUser, err := jwt.GetJWTUserFromContext(c)
-
+	validator, err := session.NewValidator(c).LoadAuthUser().Ok()
 	if err != nil {
-		c.Error(err)
 		return nil, err
 	}
 
-	name, err := h.form.Field(c, "name")
+	user := validator.User
 
+	name, err := h.form.Field(c, "name")
 	if err != nil {
 		return nil, err
 	}
@@ -81,11 +79,6 @@ func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 	// defer cleanup to ensure files are closed on all return paths.
 	defer cleanup()
 
-	jobUser, err := users.BasicUserFromJWTUser(jwtUser)
-	if err != nil {
-		return nil, err
-	}
-
 	clientInfo, err := client.NewClientInfo(c)
 	if err != nil {
 		return nil, err
@@ -94,7 +87,7 @@ func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 	job := jobs.NewJob(
 		name,
 		h.jobType,
-		clientInfo).SetUser(jobUser)
+		clientInfo).SetUser(user)
 
 	for _, formFile := range formFiles {
 		key, err := awsjobs.MakeS3InputKey(job, formFile.Filename)
@@ -108,7 +101,7 @@ func (h *SubmitJobHandler) SubmitJob(c *gin.Context) (*jobs.Job, error) {
 			return nil, err
 		}
 
-		userFile, err := userfiles.NewInputUserFile(formFile).SetUser(jobUser).SetS3Object(s3Object).Err()
+		userFile, err := userfiles.NewInputUserFile(formFile).SetUser(user).SetS3Object(s3Object).Err()
 		if err != nil {
 			return nil, err
 		}
