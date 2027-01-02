@@ -26,13 +26,13 @@ type (
 	// Job represents a unit of work to be processed.
 	Job struct {
 		User         *users.User        `json:"user,omitempty"`
+		ClientInfo   *client.ClientInfo `json:"client,omitempty"`
 		Type         JobType            `json:"type,omitempty"`
 		ErrorMessage string             `json:"error,omitempty"`
-		ClientInfo   *client.ClientInfo `json:"client,omitempty"`
 		Status       JobStatus          `json:"status,omitempty"`
+		Files        []*JobFile         `json:"jobFiles,omitempty"`
 		sysdb.UUIDEntity
-		Files      []*JobFile `json:"jobFiles,omitempty"`
-		RetryCount int        `json:"retryCount,omitempty"`
+		RetryCount int `json:"retryCount,omitempty"`
 	}
 
 	// MailQueue defines the interface for sending mail items to a queue
