@@ -28,7 +28,7 @@ type (
 		s3ObjectStore   *userfiles.UserFileS3ObjectStore
 		s3JobStore      *awsjobs.S3JobStore
 		cloudFrontStore *awsweb.CloudFrontStore
-		jobDBStore      *dbjobs.JobDBStore
+		jobDBStore      *dbjobs.WebJobDBStore
 		//EmailQueue      jobs.MailQueue
 		prefix string
 		tmpDir string
@@ -38,7 +38,7 @@ type (
 // Orchestrates getting files from s3, processing them locally, and uploading results back to s3
 func NewLocalFileJobProcessor(s3ObjectStore *userfiles.UserFileS3ObjectStore,
 	s3JobStore *awsjobs.S3JobStore,
-	jobDBStore *dbjobs.JobDBStore,
+	jobDBStore *dbjobs.WebJobDBStore,
 	cloudFrontStore *awsweb.CloudFrontStore,
 	//emailQueue jobs.MailQueue,
 	prefix string,
