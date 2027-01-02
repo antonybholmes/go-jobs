@@ -19,14 +19,14 @@ type (
 	// uploading files to the object store, and sending jobs to the job queue.
 	InMemoryJobHandler struct {
 		form              *webforms.FormParser
-		dbStore           *dbjobs.PostgresJobStore
+		dbStore           *dbjobs.WebJobDBStore
 		jobType           jobs.JobType
 		outputContentType string
 	}
 )
 
 func NewInMemorySubmitJobHandler(jobType jobs.JobType,
-	dbStore *dbjobs.PostgresJobStore,
+	dbStore *dbjobs.WebJobDBStore,
 
 ) *InMemoryJobHandler {
 	return &InMemoryJobHandler{

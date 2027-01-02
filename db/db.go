@@ -8,27 +8,22 @@ import (
 	"uuid"
 
 	"github.com/antonybholmes/go-jobs"
-	awsjobs "github.com/antonybholmes/go-jobs/aws"
 	sysdb "github.com/antonybholmes/go-sys/db"
 	"github.com/antonybholmes/go-sys/env"
 	"github.com/antonybholmes/go-users"
-	"github.com/antonybholmes/go-web"
 
 	"github.com/antonybholmes/go-users/client"
 	files "github.com/antonybholmes/go-users/files"
 	userfiles "github.com/antonybholmes/go-users/files"
 	webforms "github.com/antonybholmes/go-web/forms"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type (
 	TypeID int
 
-	PostgresJobStore struct {
-		WorkerQueues       map[jobs.JobType]*awsjobs.SQSJobQueue
-		UserS3DB           *files.UserS3DBStore
-		CloudFrontJobStore *awsjobs.CloudFrontJobStore
+	JobDBStore struct {
+		UserS3DB *files.UserS3DBStore
 	}
 
 	JobSearchResult struct {
@@ -278,26 +273,18 @@ func NewJobSearchResult(jobs []*jobs.Job, stats *sysdb.RecordStats) *JobSearchRe
 	}
 }
 
-func NewPostgresStore(
-	s3db *files.UserS3DBStore,
-	cloudFrontJobStore *awsjobs.CloudFrontJobStore,
-	workerQueues map[jobs.JobType]*awsjobs.SQSJobQueue) *PostgresJobStore {
-	return &PostgresJobStore{
-		WorkerQueues:       workerQueues,
-		UserS3DB:           s3db,
-		CloudFrontJobStore: cloudFrontJobStore,
+func NewJobStore(
+	s3db *files.UserS3DBStore) *JobDBStore {
+	return &JobDBStore{
+		UserS3DB: s3db,
 	}
-}
-
-func (s *PostgresJobStore) Pool() *pgxpool.Pool {
-	return s.UserS3DB.Pool()
 }
 
 // Updates the job status, inserting the job if it has not been submitted yet.
 // If you update a job that has not been submitted yet, it will throw an error.
-func (s *PostgresJobStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) error {
+func (s *JobDBStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) error {
 
-	tx := sysdb.NewTxRun(s.Pool())
+	tx := sysdb.NewTxRun(s.UserS3DB.UserFileDB.Pool)
 
 	if err := tx.Run(ctx, func(ctx context.Context, tx pgx.Tx) error {
 
@@ -330,14 +317,10 @@ func (s *PostgresJobStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) e
 			}
 		}
 
-		env.Debug().Msgf("Inserting job with args: %v", args["error_message"])
-
 		// For idempotency, job will fail insert if we try to insert a duplicate job ID.
-		_, err := tx.Exec(ctx,
+		if _, err := tx.Exec(ctx,
 			sql,
-			args)
-
-		if err != nil {
+			args); err != nil {
 			env.Error().Err(err).Msg("Failed to insert job")
 			return fmt.Errorf("insert job: %w", err)
 		}
@@ -345,20 +328,16 @@ func (s *PostgresJobStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) e
 		env.Debug().Msgf("Inserting job files: %v", job.Files)
 
 		// Insert job files associated with the job
-		err = s.InsertJobFiles(ctx, tx, job)
-
-		if err != nil {
+		if err := s.InsertJobFiles(ctx, tx, job); err != nil {
 			env.Error().Err(err).Msg("Failed to insert job files")
 			return fmt.Errorf("update job file: %w", err)
 		}
 
 		// Insert the job into the outbox for processing
-		_, err = tx.Exec(ctx, InsertOutboxJobSql,
+		if _, err := tx.Exec(ctx, InsertOutboxJobSql,
 			pgx.NamedArgs{
 				"job_id": job.ID,
-			})
-
-		if err != nil {
+			}); err != nil {
 			return fmt.Errorf("insert outbox message: %w", err)
 		}
 
@@ -373,9 +352,9 @@ func (s *PostgresJobStore) UpdateJobStatus(ctx context.Context, job *jobs.Job) e
 // Retry error job. Admins can retry any job; users can only retry their own jobs.
 // JobID is required. If IsAdmin is false, UserID is required and the UserID must match the job's owner.
 // If isAdmin is true, UserID can be nil, but it is ignored even if supplied.
-func (s *PostgresJobStore) RetryJob(ctx context.Context, isAdmin bool, jobID uuid.UUID, userID *uuid.UUID) error {
+func (s *JobDBStore) RetryJob(ctx context.Context, isAdmin bool, jobID uuid.UUID, userID *uuid.UUID) error {
 
-	tx := sysdb.NewTxRun(s.Pool())
+	tx := sysdb.NewTxRun(s.UserS3DB.UserFileDB.Pool)
 
 	if err := tx.Run(ctx, func(ctx context.Context, tx pgx.Tx) error {
 
@@ -394,8 +373,7 @@ func (s *PostgresJobStore) RetryJob(ctx context.Context, isAdmin bool, jobID uui
 			return fmt.Errorf("retry job: job not found or not eligible for retry")
 		}
 
-		_, err = tx.Exec(ctx, RetryJobOutboxSql, args)
-		if err != nil {
+		if _, err := tx.Exec(ctx, RetryJobOutboxSql, args); err != nil {
 			return fmt.Errorf("retry job outbox: %w", err)
 		}
 
@@ -407,152 +385,56 @@ func (s *PostgresJobStore) RetryJob(ctx context.Context, isAdmin bool, jobID uui
 	return nil
 }
 
-func (s *PostgresJobStore) UserDeleteJob(ctx context.Context, userID, jobID uuid.UUID) error {
-	_, err := s.Pool().Exec(ctx, UserDeleteJobSql,
+func (s *JobDBStore) UserDeleteJob(ctx context.Context, userID, jobID uuid.UUID) error {
+	if _, err := s.UserS3DB.UserFileDB.Pool.Exec(ctx, UserDeleteJobSql,
 		pgx.NamedArgs{
 			"user_id": userID,
 			"id":      jobID,
-		})
-	if err != nil {
+		}); err != nil {
 		return fmt.Errorf("delete job: %w", err)
 	}
 	return nil
 }
 
-func (s *PostgresJobStore) UserDeleteJobs(ctx context.Context, userID uuid.UUID, jobIDs []uuid.UUID) error {
-	_, err := s.Pool().Exec(ctx, UserDeleteJobsSql,
+func (s *JobDBStore) UserDeleteJobs(ctx context.Context, userID uuid.UUID, jobIDs []uuid.UUID) error {
+	if _, err := s.UserS3DB.UserFileDB.Pool.Exec(ctx, UserDeleteJobsSql,
 		pgx.NamedArgs{
 			"user_id": userID,
 			"ids":     jobIDs,
-		})
-
-	if err != nil {
+		}); err != nil {
 		return fmt.Errorf("delete jobs: %w", err)
 	}
 
 	return nil
 }
 
-func (s *PostgresJobStore) DeleteJob(ctx context.Context, jobID uuid.UUID) error {
-	_, err := s.Pool().Exec(ctx, DeleteJobSql,
+func (s *JobDBStore) DeleteJob(ctx context.Context, jobID uuid.UUID) error {
+	if _, err := s.UserS3DB.UserFileDB.Pool.Exec(ctx, DeleteJobSql,
 		pgx.NamedArgs{
 			"id": jobID,
-		})
-	if err != nil {
+		}); err != nil {
 		return fmt.Errorf("delete job: %w", err)
 	}
 	return nil
 }
 
-func (s *PostgresJobStore) DeleteJobs(ctx context.Context, jobIDs []uuid.UUID) error {
-	_, err := s.Pool().Exec(ctx, DeleteJobsSql,
+func (s *JobDBStore) DeleteJobs(ctx context.Context, jobIDs []uuid.UUID) error {
+	if _, err := s.UserS3DB.UserFileDB.Pool.Exec(ctx, DeleteJobsSql,
 		pgx.NamedArgs{
 
 			"ids": jobIDs,
-		})
-
-	if err != nil {
+		}); err != nil {
 		return fmt.Errorf("delete jobs: %w", err)
 	}
 
 	return nil
 }
-
-// List all jobs for a given user.
-// Page size will be clamped to the range [1, PageSize].
-// Page numbers start at 1.
-// func (s *PostgresJobStore) SearchJobs(ctx context.Context,
-// 	userID uuid.UUID,
-// 	jobTypes []string,
-// 	page *sysdb.RecordPage) (*JobSearchResult, error) {
-
-// 	if page == nil {
-// 		page = sysdb.DefaultRecordPage
-// 	}
-
-// 	params := pgx.NamedArgs{
-// 		"user_id":      userID,
-// 		"max_age_days": s.MaxAgeDays,
-// 	}
-
-// 	stats, err := s.countJobs(ctx,
-// 		CountUserJobsSql,
-// 		params,
-// 		page,
-// 	)
-
-// 	if err != nil {
-// 		return nil, fmt.Errorf("count jobs: %w", err)
-// 	}
-
-// 	params = pgx.NamedArgs{
-// 		"user_id":      userID,
-// 		"max_age_days": s.MaxAgeDays,
-// 		"limit":        page.PageSize,
-// 		"offset":       (page.Page - 1) * page.PageSize,
-// 	}
-
-// 	if len(jobTypes) > 0 {
-// 		params["types"] = jobTypes
-// 	}
-
-// 	txRun := sysdb.NewTxRun(s.Pool())
-
-// 	jobList := make([]*jobs.Job, 0)
-
-// 	if err := txRun.RunTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
-
-// 		rows, err := tx.Query(ctx,
-// 			SearchUserJobsSql,
-// 			params,
-// 		)
-
-// 		if err != nil {
-// 			return fmt.Errorf("list jobs: %w, sql: %s", err, SearchUserJobsSql)
-// 		}
-// 		defer rows.Close()
-
-// 		//log.Debug().Msgf("listing jobs for user %s, page %v, query %s", params["user_id"], params["page"], sql)
-
-// 		for rows.Next() {
-
-// 			var job jobs.Job
-
-// 			if err := rows.Scan(&job.ID,
-// 				&job.Name,
-// 				&job.Type,
-// 				&job.Status,
-// 				&job.ErrorMessage,
-// 				&job.CreatedAt,
-// 				&job.UpdatedAt); err != nil {
-// 				return fmt.Errorf("scan job: %w", err)
-// 			}
-
-// 			jobList = append(jobList, &job)
-// 		}
-
-// 		if err := rows.Err(); err != nil {
-// 			log.Debug().Msgf("error listing jobs: %v", err)
-// 			return fmt.Errorf("list jobs: %w", err)
-// 		}
-
-// 		// get all files for all jobs and allocate to each job
-
-// 		return s.addJobFilesToJobsTx(ctx, tx, jobList)
-// 	}); err != nil {
-// 		return nil, fmt.Errorf("search jobs tx: %w", err)
-// 	}
-
-// 	results := NewJobSearchResult(jobList, stats)
-
-// 	return results, nil
-// }
 
 // SearchJobs searches for jobs, optionally filtering by user IDs and job types.
 // Admins can search across all users; non-admins are restricted to the supplied user IDs.
 // Deleted jobs are excluded unless keepDeleted is true.
 // maxAgeDays controls the age filter in days, typically users see last 30 days, and page controls pagination.
-func (s *PostgresJobStore) SearchJobs(ctx context.Context,
+func (s *JobDBStore) SearchJobs(ctx context.Context,
 	isAdmin bool,
 	userIDs []uuid.UUID,
 	jobTypes []string,
@@ -590,7 +472,7 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 	var count int
 	jobList := make([]*jobs.Job, 0, 10)
 
-	txRun := sysdb.NewTxRun(s.Pool()).ReadOnly(true)
+	txRun := sysdb.NewTxRun(s.UserS3DB.UserFileDB.Pool).ReadOnly(true)
 
 	if err := txRun.Run(ctx, func(ctx context.Context, tx pgx.Tx) error {
 
@@ -655,7 +537,7 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 
 		// get all files for all jobs and allocate to each job
 
-		if err := s.addJobFilesToJobsTx(ctx, tx, jobList); err != nil {
+		if err := s.AddJobFilesToJobsTx(ctx, tx, jobList); err != nil {
 			return fmt.Errorf("add job files: %w", err)
 		}
 
@@ -671,7 +553,7 @@ func (s *PostgresJobStore) SearchJobs(ctx context.Context,
 }
 
 // Adds the associated job files to each job in the job list within the given transaction.
-func (s *PostgresJobStore) addJobFilesToJobsTx(ctx context.Context,
+func (s *JobDBStore) AddJobFilesToJobsTx(ctx context.Context,
 	tx pgx.Tx,
 	jobList []*jobs.Job) error {
 	if len(jobList) == 0 {
@@ -752,7 +634,7 @@ func (s *PostgresJobStore) addJobFilesToJobsTx(ctx context.Context,
 	return nil
 }
 
-func (s *PostgresJobStore) FindJobFileById(ctx context.Context,
+func (s *JobDBStore) FindJobFileById(ctx context.Context,
 	userID uuid.UUID,
 	jobFileID uuid.UUID) (*jobs.JobFile, error) {
 
@@ -764,7 +646,7 @@ func (s *PostgresJobStore) FindJobFileById(ctx context.Context,
 
 	env.Debug().Msgf("finding job file for user %s, file %s, query %s, params %v", userID, jobFileID, JobFileSql, params)
 
-	row := s.Pool().QueryRow(ctx,
+	row := s.UserS3DB.UserFileDB.Pool.QueryRow(ctx,
 		JobFileSql,
 		params)
 
@@ -811,7 +693,7 @@ func (s *PostgresJobStore) FindJobFileById(ctx context.Context,
 	return &jobFile, nil
 }
 
-func (s *PostgresJobStore) InsertJobFiles(ctx context.Context,
+func (s *JobDBStore) InsertJobFiles(ctx context.Context,
 	tx pgx.Tx,
 	job *jobs.Job) error {
 	if len(job.Files) == 0 {
@@ -841,121 +723,6 @@ func (s *PostgresJobStore) InsertJobFiles(ctx context.Context,
 			params); err != nil {
 			return fmt.Errorf("insert job file: %w", err)
 		}
-	}
-
-	return nil
-}
-
-func (s *PostgresJobStore) JobFileOneHourPresignedUrl(ctx context.Context,
-	userID uuid.UUID,
-	jobFileID uuid.UUID) (*web.SignedURL, error) {
-
-	jobFile, err := s.FindJobFileById(ctx, userID, jobFileID)
-	if err != nil {
-		return nil, fmt.Errorf("generate presigned URL: %w", err)
-	}
-
-	env.Debug().Msgf("generating presigned URL for job file %s, S3 object %s", jobFileID, jobFile.File.S3Object.Key)
-
-	signedURL, err := s.CloudFrontJobStore.OneHourPresignedUrl(jobFile)
-	if err != nil {
-		return nil, fmt.Errorf("generate presigned URL: %w", err)
-	}
-
-	return signedURL, nil
-}
-
-func (s *PostgresJobStore) FlushJobs(ctx context.Context) error {
-	tx, err := s.Pool().Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin outbox transaction: %w", err)
-	}
-	defer tx.Rollback(context.Background())
-
-	jobList := make([]*jobs.Job, 0)
-
-	rows, err := s.Pool().Query(ctx,
-		ListOutboxJobsSql,
-		pgx.NamedArgs{
-			"limit": 100,
-		})
-	if err != nil {
-		return fmt.Errorf("query outbox jobs: %w", err)
-	}
-
-	defer rows.Close()
-
-	for rows.Next() {
-		var jobUser users.User
-		var job jobs.Job
-		if err := rows.Scan(&job.ID,
-			&jobUser.ID,
-			&jobUser.Email,
-			&jobUser.Name,
-			&job.Name,
-			&job.Type,
-			&job.Status,
-			&job.CreatedAt,
-			&job.UpdatedAt); err != nil {
-			return fmt.Errorf("scan job: %w", err)
-		}
-		job.User = &jobUser
-
-		// Job is being dispatched, update its status accordingly
-		job.Status = jobs.JobStatusDispatched
-
-		jobList = append(jobList, &job)
-	}
-
-	if err := s.addJobFilesToJobsTx(ctx, tx, jobList); err != nil {
-		return fmt.Errorf("add job files to jobs: %w", err)
-	}
-
-	for _, job := range jobList {
-		env.Debug().Msgf("dispatching %v", job.ID)
-
-		workerQueue, ok := s.WorkerQueues[job.Type]
-		if !ok {
-			return fmt.Errorf("worker queue for test not found")
-		}
-
-		if err := workerQueue.SendJob(ctx, job); err != nil {
-			env.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to send job to queue")
-			return err
-		}
-
-		// job has been sent to the queue, now delete it from the outbox
-		// if _, err := tx.Exec(ctx,
-		// 	DeleteOutboxJobSql,
-		// 	pgx.NamedArgs{
-		// 		"job_id": job.ID,
-		// 	}); err != nil {
-		// 	return fmt.Errorf("mark job %s published: %w", job.ID, err)
-		// }
-
-		// Update the job status in the database to reflect that it has been dispatched
-		if _, err := tx.Exec(ctx,
-			UpdateJobStatusSql,
-			pgx.NamedArgs{
-				"id":            job.ID,
-				"status":        jobs.JobStatusDispatched,
-				"error_message": "",
-			}); err != nil {
-			return fmt.Errorf("update job status to dispatched for job %s: %w", job.ID, err)
-		}
-
-		// We can update the outbox entry to mark it as published
-		if _, err := tx.Exec(ctx,
-			UpdateOutboxJobSql,
-			pgx.NamedArgs{
-				"job_id": job.ID,
-			}); err != nil {
-			return fmt.Errorf("mark job %s published: %w", job.ID, err)
-		}
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit published jobs: %w", err)
 	}
 
 	return nil

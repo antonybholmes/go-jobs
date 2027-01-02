@@ -21,7 +21,7 @@ type (
 		s3JobStore  *awsjobs.S3JobStore
 		runJobQueue *awsjobs.SQSJobQueue
 		emailQueue  jobs.MailQueue
-		jobDBStore  *dbjobs.PostgresJobStore
+		jobDBStore  *dbjobs.RunJobDBStore
 	}
 
 	RunJobConsumer struct {
@@ -35,7 +35,7 @@ func NewSubmitJobConsumer(sqsConsumer *awsweb.SQSConsumer,
 	sqsClient *sqs.Client,
 	s3Store *awsweb.S3Store,
 	s3JobStore *awsjobs.S3JobStore,
-	jobDBStore *dbjobs.PostgresJobStore,
+	jobDBStore *dbjobs.RunJobDBStore,
 	runJobQueue *awsjobs.SQSJobQueue,
 	emailQueue jobs.MailQueue,
 ) *SubmitJobConsumer {

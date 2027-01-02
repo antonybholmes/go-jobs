@@ -28,7 +28,7 @@ type (
 		s3ObjectStore   *userfiles.UserFileS3ObjectStore
 		s3JobStore      *awsjobs.S3JobStore
 		cloudFrontStore *awsweb.CloudFrontStore
-		jobDBStore      *dbjobs.PostgresJobStore
+		jobDBStore      *dbjobs.JobDBStore
 		//EmailQueue      jobs.MailQueue
 		prefix string
 		tmpDir string
@@ -38,7 +38,7 @@ type (
 // Orchestrates getting files from s3, processing them locally, and uploading results back to s3
 func NewLocalFileJobProcessor(s3ObjectStore *userfiles.UserFileS3ObjectStore,
 	s3JobStore *awsjobs.S3JobStore,
-	jobDBStore *dbjobs.PostgresJobStore,
+	jobDBStore *dbjobs.JobDBStore,
 	cloudFrontStore *awsweb.CloudFrontStore,
 	//emailQueue jobs.MailQueue,
 	prefix string,
@@ -116,9 +116,7 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 		env.Debug().Msgf("file %v %v", jobFile.ID, jobFile.File.S3Object.Key)
 		localPath := filepath.Join(localDir, filepath.Base(jobFile.File.S3Object.Key))
 
-		_, err = p.s3JobStore.DownloadFile(ctx, jobFile, localPath)
-
-		if err != nil {
+		if _, err = p.s3JobStore.DownloadFile(ctx, jobFile, localPath); err != nil {
 			env.Error().Str("jobId", job.ID.String()).Err(err).Msg("Failed to download job file")
 			return err
 		}
@@ -179,8 +177,12 @@ func (p *LocalFileJobProcessor) processFile(ctx context.Context, job *jobs.Job, 
 		return err
 	}
 
-	userFile, err := userfiles.NewOutputUserFile(zipFilename).SetSize(fileSizeBytes).SetUser(job.User).SetS3Object(s3Object).Err()
-
+	userFile, err := userfiles.
+		NewOutputUserFile(zipFilename).
+		SetSize(fileSizeBytes).
+		SetUser(job.User).
+		SetS3Object(s3Object).
+		Err()
 	if err != nil {
 		return err
 	}
@@ -269,8 +271,7 @@ func (p *LocalFileJobProcessor) sendJobError(ctx context.Context, job *jobs.Job,
 func MakeLocalDir(tmpDir string, job *jobs.Job) (string, error) {
 	path := filepath.Join(tmpDir, job.User.ID.String(), string(job.Type), job.ID.String())
 
-	err := os.MkdirAll(path, sysfiles.FileModeOwnerFullGroupOtherReadEnter)
-	if err != nil {
+	if err := os.MkdirAll(path, sysfiles.FileModeOwnerFullGroupOtherReadEnter); err != nil {
 		return "", err
 	}
 
