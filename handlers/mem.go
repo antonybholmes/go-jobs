@@ -26,9 +26,7 @@ type (
 )
 
 func NewInMemorySubmitJobHandler(jobType jobs.JobType,
-	dbStore *dbjobs.WebJobDBStore,
-
-) *InMemoryJobHandler {
+	dbStore *dbjobs.WebJobDBStore) *InMemoryJobHandler {
 	return &InMemoryJobHandler{
 		jobType:           jobType,
 		dbStore:           dbStore,

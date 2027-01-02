@@ -244,23 +244,6 @@ const (
 			jf.id = @id::uuid AND 
 			j.user_id = @user_id::uuid`
 
-	ListOutboxJobsSql = `SELECT 
-			j.id, 
-			u.id as user_id, 
-			u.email,
-			u.name as user_name,
-			j.name as job_name, 
-			j.type, 
-			j.status,
-			j.created_at,
-			j.updated_at
-		FROM jobs.jobs j
-		JOIN users u ON j.user_id = u.id
-		JOIN jobs.outbox o ON j.id = o.job_id
-		WHERE o.published_at IS NULL
-		ORDER BY o.created_at DESC
-		LIMIT @limit`
-
 	DeleteOutboxJobSql = `DELETE FROM jobs.outbox WHERE job_id = @job_id::uuid`
 
 	UpdateOutboxJobSql = `UPDATE jobs.outbox SET published_at = now(), updated_at = now() WHERE job_id = @job_id::uuid`
@@ -634,7 +617,7 @@ func (s *JobDBStore) AddJobFilesToJobsTx(ctx context.Context,
 	return nil
 }
 
-func (s *JobDBStore) FindJobFileById(ctx context.Context,
+func (s *JobDBStore) FindJobFileByID(ctx context.Context,
 	userID uuid.UUID,
 	jobFileID uuid.UUID) (*jobs.JobFile, error) {
 

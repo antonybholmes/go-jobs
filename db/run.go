@@ -20,6 +20,25 @@ type (
 	}
 )
 
+const (
+	ListOutboxJobsSql = `SELECT 
+			j.id, 
+			u.id as user_id, 
+			u.email,
+			u.name as user_name,
+			j.name as job_name, 
+			j.type, 
+			j.status,
+			j.created_at,
+			j.updated_at
+		FROM jobs.jobs j
+		JOIN users u ON j.user_id = u.id
+		JOIN jobs.outbox o ON j.id = o.job_id
+		WHERE o.published_at IS NULL
+		ORDER BY o.created_at DESC
+		LIMIT @limit`
+)
+
 func NewRunJobDBStore(
 	s3db *files.UserS3DBStore,
 	workerQueues map[jobs.JobType]*awsjobs.SQSJobQueue) *RunJobDBStore {
@@ -30,17 +49,15 @@ func NewRunJobDBStore(
 }
 
 func (s *RunJobDBStore) FlushJobs(ctx context.Context) error {
-
 	jobList := make([]*jobs.Job, 0)
 
 	txRun := sysdb.NewTxRun(s.JobDBStore.UserS3DB.UserFileDB.Pool)
 
 	if err := txRun.Run(ctx, func(ctx context.Context, tx pgx.Tx) error {
-
 		rows, err := tx.Query(ctx,
 			ListOutboxJobsSql,
 			pgx.NamedArgs{
-				"limit": 100,
+				"limit": sysdb.MaxPageSize,
 			})
 		if err != nil {
 			return fmt.Errorf("query outbox jobs: %w", err)

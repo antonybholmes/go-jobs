@@ -35,13 +35,13 @@ func NewSubmitJobHandler(jobType jobs.JobType,
 	jobQueue jobs.JobQueue,
 	s3JobStore *aws.S3JobStore,
 	bucket *awsweb.S3Bucket,
-	maxBody int64) *SubmitJobHandler {
+	maxBody int) *SubmitJobHandler {
 	return &SubmitJobHandler{
 		jobType:    jobType,
 		jobQueue:   jobQueue,
 		S3JobStore: s3JobStore,
 		bucket:     bucket,
-		form:       webforms.NewFormParser().SetMaxBody(maxBody),
+		form:       webforms.NewFormParser().SetMaxBody(int64(maxBody)),
 	}
 }
 

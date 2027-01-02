@@ -31,7 +31,7 @@ func (s *WebJobDBStore) JobFileOneHourPresignedUrl(ctx context.Context,
 	userID uuid.UUID,
 	jobFileID uuid.UUID) (*web.SignedURL, error) {
 
-	jobFile, err := s.JobDBStore.FindJobFileById(ctx, userID, jobFileID)
+	jobFile, err := s.JobDBStore.FindJobFileByID(ctx, userID, jobFileID)
 	if err != nil {
 		return nil, fmt.Errorf("generate presigned URL: %w", err)
 	}
